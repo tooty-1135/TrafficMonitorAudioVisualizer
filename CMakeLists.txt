@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.20)
-project(TrafficMonitorAudioVisualizer VERSION 0.1.0 LANGUAGES CXX RC)
+project(TrafficMonitorAudioVisualizer VERSION 0.1.0 LANGUAGES C CXX RC)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -14,6 +14,9 @@ if(MSVC)
     add_compile_options("$<$<COMPILE_LANGUAGE:CXX>:/utf-8;/W4;/permissive-;/EHsc;/external:W0>")
     add_compile_definitions(UNICODE _UNICODE NOMINMAX WIN32_LEAN_AND_MEAN)
 endif()
+
+# 第三方：KissFFT（BSD-3-Clause）
+add_subdirectory(third_party/kissfft)
 
 # 插件本體
 add_subdirectory(src)

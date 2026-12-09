@@ -2,6 +2,7 @@
 
 #include <cmath>
 #include <initializer_list>
+#include <optional>
 #include <vector>
 
 namespace av
@@ -60,38 +61,31 @@ void FillRoundRect(Gdiplus::Graphics& g, const Gdiplus::Brush& brush, const Gdip
     g.FillPath(&brush, &path);
 }
 
-// 靜態的頻譜長條（佔位）：顏色依設定的色彩模式，驗證設定檔與漸層方向
-void DrawPlaceholderBars(Gdiplus::Graphics& g, const Config& cfg, const ItemDrawInfo& info, float x0, float width,
-                         float top, float bottom)
+std::unique_ptr<Gdiplus::Brush> MakeBarBrush(const Config& cfg, const ItemDrawInfo& info, float top, float bottom)
 {
-    const int dpi = info.dpi;
-    const int bw = (std::max)(1, ScalePx(cfg.barWidth, dpi));
-    const int gap = ScalePx(cfg.barGap, dpi);
-    const int count = (std::min)(cfg.bands, static_cast<int>((width + gap) / (bw + gap)));
-    if (count <= 0 || bottom - top < 2.0f)
-        return;
-
-    std::unique_ptr<Gdiplus::Brush> brush;
     switch (cfg.colorMode)
     {
-    case SpectrumColorMode::Solid: brush = std::make_unique<Gdiplus::SolidBrush>(ToColor(cfg.solidColor)); break;
-    case SpectrumColorMode::FollowText: brush = std::make_unique<Gdiplus::SolidBrush>(ToColor(info.textColor)); break;
+    case SpectrumColorMode::Solid: return std::make_unique<Gdiplus::SolidBrush>(ToColor(cfg.solidColor));
+    case SpectrumColorMode::FollowText: return std::make_unique<Gdiplus::SolidBrush>(ToColor(info.textColor));
     case SpectrumColorMode::Gradient:
     default:
-        brush = std::make_unique<Gdiplus::LinearGradientBrush>(Gdiplus::PointF(0.0f, bottom + 1.0f),
-                                                               Gdiplus::PointF(0.0f, top - 1.0f),
-                                                               ToColor(cfg.gradientBottom), ToColor(cfg.gradientTop));
-        break;
+        // 漸層跨整個頻譜高度：矮的長條只顯示底部色
+        return std::make_unique<Gdiplus::LinearGradientBrush>(Gdiplus::PointF(0.0f, bottom + 1.0f),
+                                                              Gdiplus::PointF(0.0f, top - 1.0f),
+                                                              ToColor(cfg.gradientBottom), ToColor(cfg.gradientTop));
     }
+}
 
-    const float span = bottom - top;
-    const float radius = static_cast<float>(ScalePx(cfg.barRadius, dpi));
-    for (int i = 0; i < count; ++i)
+COLORREF PeakColor(const Config& cfg, const ItemDrawInfo& info)
+{
+    if (cfg.peakColorMode == PeakColorMode::Custom)
+        return cfg.peakColor;
+    switch (cfg.colorMode)
     {
-        float level = 0.25f + 0.65f * (0.5f + 0.5f * std::sin(i * 0.9f + 0.6f));
-        float bh = (std::max)(1.0f, span * level);
-        Gdiplus::RectF r(x0 + static_cast<float>(i * (bw + gap)), bottom - bh, static_cast<float>(bw), bh);
-        FillRoundRect(g, *brush, r, radius);
+    case SpectrumColorMode::Solid: return cfg.solidColor;
+    case SpectrumColorMode::FollowText: return info.textColor;
+    case SpectrumColorMode::Gradient:
+    default: return cfg.gradientTop;
     }
 }
 
@@ -105,15 +99,27 @@ int SpectrumWidthPx(const Config& cfg, int dpi)
     return (std::min)(full, ScalePx(cfg.spectrumMaxWidth, dpi));
 }
 
-int ComputeItemWidthPx(ItemKind kind, const Config& cfg, int itemHeightPx, int dpi)
+bool SpectrumCollapsed(const Config& cfg, bool idle)
 {
+    return idle && cfg.idleBehavior == IdleBehavior::Collapse;
+}
+
+bool ItemHidden(const Config& cfg, bool idle)
+{
+    return idle && cfg.idleBehavior == IdleBehavior::Hide;
+}
+
+int ComputeItemWidthPx(ItemKind kind, const Config& cfg, int itemHeightPx, int dpi, bool idle)
+{
+    if (ItemHidden(cfg, idle))
+        return 0;
     const ItemLayoutConfig& layout = cfg.Layout(kind);
     const int h = (std::max)(itemHeightPx, 1);
     const int pad = ScalePx(layout.padding, dpi);
     const int spacing = ScalePx(layout.spacing, dpi);
     const int text = cfg.textEnabled ? ScalePx(cfg.textMaxWidth, dpi) : 0;
     const int icon = cfg.statusIconEnabled ? StatusIconWidthPx(h) : 0;
-    const int spectrum = cfg.spectrumEnabled ? SpectrumWidthPx(cfg, dpi) : 0;
+    const int spectrum = (cfg.spectrumEnabled && !SpectrumCollapsed(cfg, idle)) ? SpectrumWidthPx(cfg, dpi) : 0;
 
     std::vector<int> parts;
     switch (kind)
@@ -162,8 +168,69 @@ int ComputeItemWidthPx(ItemKind kind, const Config& cfg, int itemHeightPx, int d
     return content > 0 ? content + 2 * pad : 0;
 }
 
+void RenderSpectrum(Gdiplus::Graphics& g, const Gdiplus::RectF& area, const SpectrumView& spectrum, const Config& cfg,
+                    const ItemDrawInfo& info)
+{
+    const int dpi = info.dpi;
+    const int bw = (std::max)(1, ScalePx(cfg.barWidth, dpi));
+    const int gap = ScalePx(cfg.barGap, dpi);
+    const float top = area.Y;
+    const float bottom = area.Y + area.Height;
+    const float span = bottom - top;
+    const int capacity = static_cast<int>((area.Width + gap) / (bw + gap));
+    if (span < 2.0f || capacity <= 0)
+        return;
+
+    if (spectrum.idle && cfg.idleBehavior == IdleBehavior::Baseline)
+    {
+        // 基準底線：1–2 px，寬度與長條區相同
+        const int bands = spectrum.bands > 0 ? spectrum.bands : cfg.bands;
+        const int count = (std::min)(bands, capacity);
+        const float line_h = static_cast<float>(std::clamp(ScalePx(1.5, dpi), 1, 2));
+        const float line_w = static_cast<float>(count * (bw + gap) - gap);
+        auto brush = MakeBarBrush(cfg, info, top, bottom);
+        g.FillRectangle(brush.get(), Gdiplus::RectF(area.X, bottom - line_h, line_w, line_h));
+        return;
+    }
+    if (spectrum.idle || spectrum.bands <= 0)
+        return; // 收合／隱藏：呼叫端已經不保留頻譜區塊；還沒有任何分析結果時也不畫
+
+    const int count = (std::min)(spectrum.bands, capacity);
+    auto brush = MakeBarBrush(cfg, info, top, bottom);
+    std::optional<Gdiplus::SolidBrush> peak_brush;
+    if (cfg.peakEnabled)
+        peak_brush.emplace(ToColor(PeakColor(cfg, info)));
+    const float radius = static_cast<float>(ScalePx(cfg.barRadius, dpi));
+    const float peak_h = static_cast<float>((std::max)(1, ScalePx(1, dpi)));
+
+    for (int i = 0; i < count; ++i)
+    {
+        // 可容納的長條比頻段少時，把相鄰頻段合併（取最大值）
+        const int first = i * spectrum.bands / count;
+        const int last = (std::max)(first, (i + 1) * spectrum.bands / count - 1);
+        float level = 0.0f;
+        float peak = 0.0f;
+        for (int b = first; b <= last; ++b)
+        {
+            level = (std::max)(level, spectrum.levels[b]);
+            peak = (std::max)(peak, spectrum.peaks[b]);
+        }
+
+        const float x = area.X + static_cast<float>(i * (bw + gap));
+        const float bh = std::clamp(level, 0.0f, 1.0f) * span;
+        if (bh >= 0.5f)
+            FillRoundRect(g, *brush, Gdiplus::RectF(x, bottom - bh, static_cast<float>(bw), bh), radius);
+        if (peak_brush && peak > 0.0f)
+        {
+            // 峰值點畫在長條上方；與長條重疊時貼在長條頂端
+            const float py = (std::max)(top, bottom - std::clamp(peak, 0.0f, 1.0f) * span - peak_h);
+            g.FillRectangle(&*peak_brush, Gdiplus::RectF(x, py, static_cast<float>(bw), peak_h));
+        }
+    }
+}
+
 void RenderPlaceholder(Gdiplus::Graphics& g, ItemKind kind, const ItemDrawInfo& info, const Config& cfg,
-                       const std::wstring& label)
+                       const std::wstring& label, const SpectrumView& spectrum)
 {
     const int w = info.rect.right - info.rect.left;
     const int h = info.rect.bottom - info.rect.top;
@@ -195,13 +262,14 @@ void RenderPlaceholder(Gdiplus::Graphics& g, ItemKind kind, const ItemDrawInfo& 
             return;
     }
 
-    const bool wants_spectrum =
-        cfg.spectrumEnabled && (kind == ItemKind::AudioSpectrum || kind == ItemKind::MediaPanel || IsSlice(kind));
+    const bool wants_spectrum = cfg.spectrumEnabled && !SpectrumCollapsed(cfg, spectrum.idle) &&
+                                (kind == ItemKind::AudioSpectrum || kind == ItemKind::MediaPanel || IsSlice(kind));
     if (wants_spectrum && right > left)
     {
         float spec_w = (std::min)(static_cast<float>(SpectrumWidthPx(cfg, dpi)), right - left);
         float x0 = (kind == ItemKind::AudioSpectrum) ? left : right - spec_w;
-        DrawPlaceholderBars(g, cfg, info, x0, spec_w, margin, static_cast<float>(h) - margin);
+        RenderSpectrum(g, Gdiplus::RectF(x0, margin, spec_w, static_cast<float>(h) - 2.0f * margin), spectrum, cfg,
+                       info);
         right = x0 - spacing;
     }
 

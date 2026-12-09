@@ -1,12 +1,16 @@
 // ITMPlugin 單例、宿主版本偵測（規格 2.1、2.2、2.4）
 #pragma once
 
+#include "AudioCapture.h"
+#include "AudioPipeline.h"
 #include "Common.h"
 #include "Config.h"
 #include "DrawContext.h"
 #include "HostWindows.h"
 #include "Items.h"
 #include "ItemKind.h"
+#include "RepaintScheduler.h"
+#include "SpectrumAnalyzer.h"
 #include "Strings.h"
 
 #include <array>
@@ -52,6 +56,8 @@ public:
     int HostApiVersion() const { return m_hostApi.load(); }
     // 每次需要時讀取，不快取（OnInitialize 時固定回傳 96，數秒後才是實際值）
     int QueryDpi(ITrafficMonitor::DPIType type) const;
+    // 任何執行緒：目前是否處於閒置（C.5；寬度計算使用）
+    bool SpectrumIdle() const { return m_spectrum.Idle(); }
 
     // UI 執行緒：VisualizerItem::DrawItem 轉呼叫
     void DrawItem(VisualizerItem& item, HDC hdc, int x, int y, int w, int h, bool darkMode);
@@ -64,6 +70,14 @@ private:
     void OnUiTick();
     void UpdateLanguage();
     bool EnsureGdiplus();
+    // UI 執行緒：同一個繪圖情境的同一幀共用一份頻譜（取樣時間 = 幀開始時間），切片上下才不會錯開
+    const SpectrumView& FrameSpectrum(const ItemDrawInfo& info);
+    // 重繪執行緒：對主視窗與工作列補發 InvalidateRect（C.4）
+    void InvalidateHostWindows(int fps);
+    void StartBackgroundThreads();
+    // 宿主監控執行緒（DataRequired）：每 5 秒統計一次繪製與重繪頻率，寫入除錯輸出
+    void UpdateStats();
+    std::wstring DiagnosticsText(UiLanguage lang) const;
 
     std::array<VisualizerItem, kItemCount> m_items;
 
@@ -76,11 +90,44 @@ private:
     HostWindows m_hosts;
     std::atomic<UiLanguage> m_language{ UiLanguage::English };
 
+    // ---- 模組 B：音訊擷取 → 分析 → 雙緩衝 → 繪圖；重繪排程 ----
+    SpectrumBuffer m_spectrum;
+    RepaintScheduler m_repaint;
+    AudioPipeline m_pipeline; // 只在音訊執行緒使用
+    AudioCapture m_audio;
+    // 模組 A（第 11 節步驟 4）提供；之前一律視為有播放中的媒體
+    std::atomic<bool> m_mediaPlaying{ true };
+    struct FrameSpectrumCache
+    {
+        long long frame{ -1 };
+        SpectrumView view;
+    };
+    std::array<FrameSpectrumCache, kDrawTargetCount> m_frameSpectrum{}; // UI 執行緒
+
+    // ---- 統計（驗證高幀率重繪與閒置停止）----
+    std::array<std::atomic<long long>, kDrawTargetCount> m_frameCounts{}; // UI 執行緒寫入
+    struct StatsSample
+    {
+        double timeMs{};
+        std::array<long long, kDrawTargetCount> frames{};
+        unsigned long long invalidates{};
+    };
+    struct StatsRates
+    {
+        double taskbarFps{};
+        double mainFps{};
+        double invalidatesPerSec{};
+    };
+    StatsSample m_statsSample{}; // 只在宿主監控執行緒使用
+    mutable std::mutex m_statsMutex;
+    StatsRates m_statsRates{};
+
     std::wstring m_tooltip; // 只在 UI 執行緒（GetTooltipInfo）中更新
     HICON m_icon{};
     bool m_gdiplusReady{};
     ULONG_PTR m_gdiplusToken{};
     bool m_settingsOpen{};
+    bool m_threadsStarted{};
     std::atomic<bool> m_stopping{ false };
 };
 

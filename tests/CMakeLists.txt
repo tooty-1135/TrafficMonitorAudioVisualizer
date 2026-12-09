@@ -3,6 +3,8 @@ add_executable(AudioVisualizerTests
     ConfigTests.cpp
     DrawContextTests.cpp
     RendererTests.cpp
+    SpectrumTests.cpp
+    AudioPipelineTests.cpp
 )
 target_link_libraries(AudioVisualizerTests PRIVATE AudioVisualizerCore)
 set_target_properties(AudioVisualizerTests PROPERTIES

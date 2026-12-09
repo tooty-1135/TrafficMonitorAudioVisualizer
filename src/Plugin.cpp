@@ -36,13 +36,23 @@ AudioVisualizerPlugin& AudioVisualizerPlugin::Instance()
 AudioVisualizerPlugin::AudioVisualizerPlugin()
     : m_items{ VisualizerItem{ ItemKind::MediaPanel },    VisualizerItem{ ItemKind::MediaInfo },
                VisualizerItem{ ItemKind::MediaCover },    VisualizerItem{ ItemKind::AudioSpectrum },
-               VisualizerItem{ ItemKind::MediaPanelTop }, VisualizerItem{ ItemKind::MediaPanelBottom } }
+               VisualizerItem{ ItemKind::MediaPanelTop }, VisualizerItem{ ItemKind::MediaPanelBottom } },
+      m_repaint(RepaintScheduler::Callbacks{
+          .fps = [this] { return m_config.Get()->fps; },
+          .animating = [this] { return m_spectrum.Active(); },
+          .invalidate = [this](int fps) { InvalidateHostWindows(fps); },
+      }),
+      m_pipeline(m_spectrum, [this] { m_repaint.RequestFrame(); }),
+      m_audio(m_pipeline, [this] { return MakePipelineParams(*m_config.Get(), m_mediaPlaying.load()); })
 {
 }
 
+// DLL_PROCESS_DETACH（持有 loader lock）：只設定停止旗標並放手，不等待背景執行緒（2.1）
 AudioVisualizerPlugin::~AudioVisualizerPlugin()
 {
     m_stopping = true;
+    m_audio.RequestStop();
+    m_repaint.RequestStop();
 }
 
 // ---------------------------------------------------------------------------
@@ -59,6 +69,7 @@ IPluginItem* AudioVisualizerPlugin::GetItem(int index)
 void AudioVisualizerPlugin::DataRequired()
 {
     m_config.CheckExternalChange();
+    GuardedVoid([&] { UpdateStats(); });
 }
 
 ITMPlugin::OptionReturn AudioVisualizerPlugin::ShowOptionsDialog(void* hParent)
@@ -165,6 +176,7 @@ void AudioVisualizerPlugin::OnInitialize(ITrafficMonitor* pApp)
 
         m_hosts.SetHost(pApp, m_hostApi);
         EnsureGdiplus();
+        StartBackgroundThreads();
 
         DebugLog(L"OnInitialize: TrafficMonitor {} ITrafficMonitor API {} -> {}; config '{}'",
                  (pApp != nullptr && pApp->GetVersion() != nullptr) ? pApp->GetVersion() : L"?", m_hostApi.load(),
@@ -199,6 +211,107 @@ bool AudioVisualizerPlugin::EnsureGdiplus()
     return m_gdiplusReady;
 }
 
+void AudioVisualizerPlugin::StartBackgroundThreads()
+{
+    if (m_threadsStarted)
+        return;
+    m_threadsStarted = true;
+    GuardedVoid([&] { m_repaint.Start(); });
+    GuardedVoid([&] { m_audio.Start(); });
+}
+
+const SpectrumView& AudioVisualizerPlugin::FrameSpectrum(const ItemDrawInfo& info)
+{
+    FrameSpectrumCache& cache = m_frameSpectrum[Index(info.target)];
+    if (cache.frame != info.frame)
+    {
+        cache.frame = info.frame;
+        m_frameCounts[Index(info.target)].fetch_add(1, std::memory_order_relaxed);
+        cache.view = m_spectrum.Sample(info.frameTimeMs);
+    }
+    return cache.view;
+}
+
+void AudioVisualizerPlugin::UpdateStats()
+{
+    constexpr double kWindowMs = 5000.0;
+    const double now = NowMs();
+    StatsSample current;
+    current.timeMs = now;
+    for (int i = 0; i < kDrawTargetCount; ++i)
+        current.frames[i] = m_frameCounts[i].load(std::memory_order_relaxed);
+    current.invalidates = m_repaint.InvalidateCount();
+
+    if (m_statsSample.timeMs <= 0.0)
+    {
+        m_statsSample = current;
+        return;
+    }
+    const double elapsed = now - m_statsSample.timeMs;
+    if (elapsed < kWindowMs)
+        return;
+
+    const double seconds = elapsed / 1000.0;
+    StatsRates rates;
+    rates.taskbarFps = (current.frames[Index(DrawTarget::Taskbar)] - m_statsSample.frames[Index(DrawTarget::Taskbar)]) / seconds;
+    rates.mainFps =
+        (current.frames[Index(DrawTarget::MainWindow)] - m_statsSample.frames[Index(DrawTarget::MainWindow)]) / seconds;
+    rates.invalidatesPerSec = static_cast<double>(current.invalidates - m_statsSample.invalidates) / seconds;
+    m_statsSample = current;
+    {
+        std::lock_guard lock(m_statsMutex);
+        m_statsRates = rates;
+    }
+
+    const std::wstring audio = m_audio.Describe();
+    DebugLog(L"stats: taskbar {:.1f} fps, main {:.1f} fps, invalidate {:.1f}/s; spectrum {}; RMS {:.1f} dBFS; audio {}",
+             rates.taskbarFps, rates.mainFps, rates.invalidatesPerSec,
+             m_spectrum.Idle() ? L"idle" : (m_spectrum.Active() ? L"animating" : L"still"), m_spectrum.RmsDb(),
+             audio.empty() ? L"none" : audio);
+}
+
+std::wstring AudioVisualizerPlugin::DiagnosticsText(UiLanguage lang) const
+{
+    StatsRates rates;
+    {
+        std::lock_guard lock(m_statsMutex);
+        rates = m_statsRates;
+    }
+    std::wstring audio = m_audio.Describe();
+    if (audio.empty())
+        audio = Str(IDS_AUDIO_NO_DEVICE, lang);
+    const std::wstring& state = Str(m_spectrum.Idle()     ? IDS_SPECTRUM_IDLE
+                                    : m_spectrum.Active() ? IDS_SPECTRUM_ANIMATING
+                                                          : IDS_SPECTRUM_STILL,
+                                    lang);
+    const double rms = m_spectrum.RmsDb();
+    return std::vformat(Str(IDS_DIAGNOSTICS, lang), std::make_wformat_args(audio, state, rms, rates.taskbarFps,
+                                                                           rates.mainFps, rates.invalidatesPerSec));
+}
+
+void AudioVisualizerPlugin::InvalidateHostWindows(int fps)
+{
+    if (m_stopping)
+        return;
+    struct Target
+    {
+        HostWindow window;
+        DrawTarget target;
+    };
+    for (const Target t : { Target{ HostWindow::Main, DrawTarget::MainWindow },
+                            Target{ HostWindow::Taskbar, DrawTarget::Taskbar } })
+    {
+        // 工作列：宿主本身約每秒重繪 9.2 次，目標 FPS ≤ 10 時不補發（C.4）
+        if (t.target == DrawTarget::Taskbar && fps <= 10)
+            continue;
+        const RECT rect = m_draw.RepaintRect(t.target);
+        if (IsRectEmpty(&rect))
+            continue;
+        if (HWND hwnd = m_hosts.Get(t.window))
+            InvalidateRect(hwnd, &rect, FALSE);
+    }
+}
+
 void AudioVisualizerPlugin::OnUiTick()
 {
     if (m_config.ReloadIfChanged())
@@ -222,13 +335,17 @@ void AudioVisualizerPlugin::DrawItem(VisualizerItem& item, HDC hdc, int x, int y
     if (w <= 0 || h <= 0 || !EnsureGdiplus())
         return;
 
+    const SpectrumView& spectrum = FrameSpectrum(info);
+    if (ItemHidden(*cfg, spectrum.idle))
+        return; // 閒置時「完全隱藏」：不繪製（主視窗仍佔用皮膚給的位置）
+
     PargbCanvas canvas(m_draw.Surface(info.target, item.Kind()), hdc, x, y, w, h);
     if (!canvas.Ok())
         return;
 
     const auto lang = Language();
     std::wstring label = Str(IDS_ITEM_FIRST + Index(item.Kind()), lang) + L" · " + Str(TargetLabelId(info.target), lang);
-    RenderPlaceholder(canvas.Graphics(), item.Kind(), info, *cfg, label);
+    RenderPlaceholder(canvas.Graphics(), item.Kind(), info, *cfg, label, spectrum);
 }
 
 // 設定視窗在第 11 節步驟 6 實作；目前顯示診斷資訊，並可直接開啟設定檔編輯
@@ -255,9 +372,11 @@ bool AudioVisualizerPlugin::OpenSettings(HWND parent)
     std::wstring main_text = hwnd_text(m_hosts.Get(HostWindow::Main));
     std::wstring taskbar_text = hwnd_text(m_hosts.Get(HostWindow::Taskbar));
 
+    std::wstring diagnostics = DiagnosticsText(lang);
+
     std::wstring body = std::vformat(Str(IDS_SETTINGS_PLACEHOLDER, lang),
                                      std::make_wformat_args(version, host_version, host_api, host_desc, path, main_text,
-                                                            taskbar_text));
+                                                            taskbar_text, diagnostics));
     int answer = MessageBoxW(parent, body.c_str(), Str(IDS_SETTINGS_TITLE, lang).c_str(), MB_YESNO | MB_ICONINFORMATION);
     if (answer == IDYES && !path.empty())
         ShellExecuteW(parent, L"open", path.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
