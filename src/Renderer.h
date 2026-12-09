@@ -1,15 +1,16 @@
 // 各元素的尺寸計算與繪製（規格 2.3 寬度、第 4 節版面）
 //
-// 步驟 4：寬度計算、即時頻譜（C.3、C.5）、媒體文字、封面（A.6）、播放狀態圖示（A.7），
-// 各項目以單行方式排列；切片一律以「未配對」方式（4.6.5）繪製。
-// 跑馬燈、雙行版面與切片拼接在第 11 節步驟 5 實作。
+// 寬度計算、頻譜（C.3、C.5）、媒體文字與跑馬燈（A.5）、封面（A.6）、播放狀態圖示（A.7）、
+// 單行與雙行版面（4.3、4.4）、切片畫布（4.6.4）與未配對時的退路（4.6.5）。
 #pragma once
 
 #include "Common.h"
 #include "Config.h"
 #include "DrawContext.h"
 #include "ItemKind.h"
+#include "Marquee.h"
 #include "MediaTypes.h"
+#include "SliceLayout.h"
 #include "SpectrumAnalyzer.h"
 
 #include <cstdint>
@@ -37,7 +38,12 @@ bool ItemHidden(const Config& cfg, bool idle);
 // 回報給宿主的寬度（px）。只由設定、項目高度與閒置狀態決定，不隨曲名長短變化（2.3）。
 // itemHeightPx：該項目在工作列的高度；切片的畫布高度以「兩片 + 1 px 間隙」估計。
 // idle：閒置時「收合頻譜」扣除頻譜區塊，「完全隱藏」回報 0（工作列每秒重讀寬度）。
-int ComputeItemWidthPx(ItemKind kind, const Config& cfg, int itemHeightPx, int dpi, bool idle = false);
+// doubleLine：MediaPanel / MediaInfo 最近一次在工作列是否以雙行版面繪製（由高度與字型決定，4.2）。
+int ComputeItemWidthPx(ItemKind kind, const Config& cfg, int itemHeightPx, int dpi, bool idle = false,
+                       bool doubleLine = false);
+
+// 版面模式（4.2）：自動 = 項目高度 ≥ 2 × 單行文字高度 + 上下邊距時使用雙行
+bool UseDoubleLine(LayoutMode mode, int heightPx, float lineHeightPx, int dpi);
 
 // 頻譜長條：area 內由下往上畫，可容納的長條比頻段少時把相鄰頻段合併（取最大值）。
 // 閒置且行為是「顯示基準底線」時只畫 1–2 px 的基準線。
@@ -87,8 +93,28 @@ void RenderStatusIcon(Gdiplus::Graphics& g, const Gdiplus::RectF& box, PlaybackS
 void RenderCover(Gdiplus::Graphics& g, int x, int y, int side, const MediaView& media, const Config& cfg,
                  const ItemDrawInfo& info, CoverCache& covers);
 
-// 畫一個項目（單行排列；切片以未配對方式顯示）
-void RenderItem(Gdiplus::Graphics& g, ItemKind kind, const ItemDrawInfo& info, const Config& cfg,
-                const SpectrumView& spectrum, const MediaView& media, CoverCache& covers);
+// 跑馬燈兩端淡出遮罩的寬度（96 DPI 基準）
+inline constexpr int kMarqueeFade96 = 10;
+// 雙行版面縮小字號的下限（C.2）
+inline constexpr float kMinDoubleLineFontPt = 7.0f;
+
+struct RenderInputs
+{
+    const Config& cfg;
+    const SpectrumView& spectrum;
+    const MediaView& media;
+    CoverCache& covers;
+    MarqueeStore* marquees{};   // nullptr：不捲動，放不下的文字以省略號結尾（皮膚預覽）
+    const SliceCanvas* slice{}; // 已配對的切片：依畫布繪製自己的那一段（4.6.4）；nullptr = 未配對
+};
+
+struct RenderResult
+{
+    bool scrolling{};  // 有文字正在跑馬燈（重繪排程的「需要動畫」條件，C.4）
+    bool doubleLine{}; // MediaPanel / MediaInfo 是否使用雙行版面
+};
+
+// 畫一個項目
+RenderResult RenderItem(Gdiplus::Graphics& g, ItemKind kind, const ItemDrawInfo& info, const RenderInputs& in);
 
 } // namespace av

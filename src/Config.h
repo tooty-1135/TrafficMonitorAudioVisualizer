@@ -65,7 +65,7 @@ struct Config
     std::wstring templateLine2{ L"{artist}[ - {album}]" };
     std::wstring noMediaText;
     int textMaxWidth{ 160 };
-    int marqueeSpeed{ 30 };        // px/秒（96 DPI）
+    int marqueeSpeed{ 20 };        // px/秒（96 DPI）
     double marqueePauseSec{ 1.5 }; // 起點停頓
     int marqueeGap{ 24 };          // 循環間距 px
     bool marqueeFadeEdges{ true }; // 兩端淡出遮罩

@@ -9,9 +9,11 @@ add_library(AudioVisualizerCore STATIC
     Config.cpp
     CoverDecoder.cpp
     DrawContext.cpp
+    Marquee.cpp
     MediaSession.cpp
     Renderer.cpp
     RepaintScheduler.cpp
+    SliceLayout.cpp
     SpectrumAnalyzer.cpp
     TemplateEngine.cpp
 )

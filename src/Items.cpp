@@ -34,7 +34,7 @@ int VisualizerItem::GetItemWidth() const
         const auto cfg = plugin.Configs().Get();
         const int dpi = plugin.QueryDpi(ITrafficMonitor::DPI_TASKBAR);
         const int h96 = MulDiv(TaskbarHeightPx(dpi), 96, dpi);
-        return ComputeItemWidthPx(m_kind, *cfg, h96, 96, plugin.SpectrumIdle());
+        return ComputeItemWidthPx(m_kind, *cfg, h96, 96, plugin.SpectrumIdle(), m_lastTaskbarDoubleLine.load());
     });
 }
 
@@ -46,7 +46,8 @@ int VisualizerItem::GetItemWidthEx(void* /*hDC*/) const
         auto& plugin = AudioVisualizerPlugin::Instance();
         const auto cfg = plugin.Configs().Get();
         const int dpi = plugin.QueryDpi(ITrafficMonitor::DPI_TASKBAR);
-        return ComputeItemWidthPx(m_kind, *cfg, TaskbarHeightPx(dpi), dpi, plugin.SpectrumIdle());
+        return ComputeItemWidthPx(m_kind, *cfg, TaskbarHeightPx(dpi), dpi, plugin.SpectrumIdle(),
+                                  m_lastTaskbarDoubleLine.load());
     });
 }
 

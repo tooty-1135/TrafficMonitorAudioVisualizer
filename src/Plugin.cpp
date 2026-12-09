@@ -15,6 +15,8 @@ namespace
 {
 constexpr int kCommandSettings = 0;
 constexpr int kCommandCount = 1;
+// 最後一次畫出捲動中的文字之後，重繪排程還要維持動畫多久（宿主自己的重繪會在這段時間內再畫一次）
+constexpr double kMarqueeLingerMs = 1000.0;
 
 unsigned StatusTextId(PlaybackState s)
 {
@@ -40,7 +42,7 @@ AudioVisualizerPlugin::AudioVisualizerPlugin()
                VisualizerItem{ ItemKind::MediaPanelTop }, VisualizerItem{ ItemKind::MediaPanelBottom } },
       m_repaint(RepaintScheduler::Callbacks{
           .fps = [this] { return m_config.Get()->fps; },
-          .animating = [this] { return m_spectrum.Active(); },
+          .animating = [this] { return m_spectrum.Active() || MarqueeAnimating(); },
           .invalidate = [this](int fps) { InvalidateHostWindows(fps); },
       }),
       m_pipeline(m_spectrum, [this] { m_repaint.RequestFrame(); }),
@@ -353,6 +355,11 @@ std::wstring AudioVisualizerPlugin::DiagnosticsText(UiLanguage lang) const
     {
         text += Str(IDS_DIAG_NO_MEDIA, lang);
     }
+
+    std::wstring taskbar = SliceStatusText(DrawTarget::Taskbar, lang);
+    std::wstring main = SliceStatusText(DrawTarget::MainWindow, lang);
+    text += L"\n";
+    text += std::vformat(Str(IDS_DIAG_SLICES, lang), std::make_wformat_args(taskbar, main));
     return text;
 }
 
@@ -406,11 +413,71 @@ void AudioVisualizerPlugin::DrawItem(VisualizerItem& item, HDC hdc, int x, int y
     if (ItemHidden(*cfg, spectrum.idle))
         return; // 閒置時「完全隱藏」：不繪製（主視窗仍佔用皮膚給的位置）
 
+    // 切片：依兩片最近一次的位置判定是否配對（4.6.3）；皮膚預覽一律未配對（4.5）
+    std::optional<SliceCanvas> slice;
+    if (IsSlice(item.Kind()) && info.target != DrawTarget::SkinPreview)
+    {
+        const ItemDrawRecord top = m_draw.LastRecord(info.target, ItemKind::MediaPanelTop);
+        const ItemDrawRecord bottom = m_draw.LastRecord(info.target, ItemKind::MediaPanelBottom);
+        const SlicePairing pairing = EvaluateSlicePair(top, bottom, info.frame);
+        if (pairing.Paired())
+            slice = MakeSliceCanvas(item.Kind(), top.rect, bottom.rect, pairing.gap, cfg->sliceGap);
+    }
+
     PargbCanvas canvas(m_draw.Surface(info.target, item.Kind()), hdc, x, y, w, h);
     if (!canvas.Ok())
         return;
 
-    RenderItem(canvas.Graphics(), item.Kind(), info, *cfg, spectrum, CurrentMediaView(cfg), m_covers);
+    const RenderInputs inputs{
+        .cfg = *cfg,
+        .spectrum = spectrum,
+        .media = CurrentMediaView(cfg),
+        .covers = m_covers,
+        // 皮膚預覽畫靜態內容：不捲動、不更新主視窗的跑馬燈狀態
+        .marquees = info.target != DrawTarget::SkinPreview ? &m_marquees : nullptr,
+        .slice = slice ? &*slice : nullptr,
+    };
+    const RenderResult result = RenderItem(canvas.Graphics(), item.Kind(), info, inputs);
+
+    if (info.target == DrawTarget::Taskbar)
+        item.RecordTaskbarDoubleLine(result.doubleLine);
+    if (result.scrolling && info.target != DrawTarget::SkinPreview)
+    {
+        // 跑馬燈開始捲動：喚醒停止中的重繪執行緒（C.4）
+        const double now = NowMs();
+        const double previous = m_lastScrollMs.exchange(now);
+        if (now - previous > kMarqueeLingerMs)
+            m_repaint.RequestFrame();
+    }
+}
+
+bool AudioVisualizerPlugin::MarqueeAnimating() const
+{
+    return NowMs() - m_lastScrollMs.load() < kMarqueeLingerMs;
+}
+
+SlicePairing AudioVisualizerPlugin::CurrentSlicePairing(DrawTarget target) const
+{
+    return EvaluateSlicePair(m_draw.LastRecord(target, ItemKind::MediaPanelTop),
+                             m_draw.LastRecord(target, ItemKind::MediaPanelBottom), m_draw.CurrentFrame(target));
+}
+
+std::wstring AudioVisualizerPlugin::SliceStatusText(DrawTarget target, UiLanguage lang) const
+{
+    const SlicePairing p = CurrentSlicePairing(target);
+    switch (p.status)
+    {
+    case SliceStatus::Paired: return std::vformat(Str(IDS_SLICE_PAIRED, lang), std::make_wformat_args(p.gap));
+    case SliceStatus::OnlyTop: return Str(IDS_SLICE_ONLY_TOP, lang);
+    case SliceStatus::OnlyBottom: return Str(IDS_SLICE_ONLY_BOTTOM, lang);
+    case SliceStatus::Misaligned: return Str(IDS_SLICE_MISALIGNED, lang);
+    case SliceStatus::NotBelow: return Str(IDS_SLICE_NOT_BELOW, lang);
+    case SliceStatus::GapTooLarge:
+        return std::vformat(Str(IDS_SLICE_GAP_TOO_LARGE, lang), std::make_wformat_args(p.gap));
+    case SliceStatus::Preview:
+    case SliceStatus::Unused:
+    default: return Str(IDS_SLICE_UNUSED, lang);
+    }
 }
 
 // 設定視窗在第 11 節步驟 6 實作；目前顯示診斷資訊，並可直接開啟設定檔編輯

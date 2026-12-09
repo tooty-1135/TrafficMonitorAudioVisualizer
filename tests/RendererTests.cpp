@@ -87,7 +87,9 @@ TEST_CASE("Renderer: every item kind draws something")
         {
             PargbCanvas canvas(scratch, target.Dc(), 0, 0, 300, 24);
             CHECK(canvas.Ok());
-            RenderItem(canvas.Graphics(), static_cast<ItemKind>(k), info, Config{}, spectrum, media, covers);
+            const Config cfg;
+            RenderItem(canvas.Graphics(), static_cast<ItemKind>(k), info,
+                       RenderInputs{ .cfg = cfg, .spectrum = spectrum, .media = media, .covers = covers });
         }
         GdiFlush();
         int changed = 0;

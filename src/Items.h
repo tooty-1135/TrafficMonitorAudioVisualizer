@@ -35,6 +35,8 @@ public:
     ItemKind Kind() const { return m_kind; }
     // UI 執行緒：在工作列繪製時記錄高度與 DPI
     void RecordTaskbarHeight(int heightPx, int dpi);
+    // UI 執行緒：在工作列繪製時記錄是否使用雙行版面（MediaPanel / MediaInfo 的寬度依此計算）
+    void RecordTaskbarDoubleLine(bool doubleLine) { m_lastTaskbarDoubleLine = doubleLine; }
 
 private:
     int TaskbarHeightPx(int taskbarDpi) const;
@@ -43,6 +45,7 @@ private:
     // 最近一次在工作列繪製時的高度（px）與 DPI：GetItemWidth 用來計算依高度而定的封面寬度
     std::atomic<int> m_lastTaskbarHeightPx{ 0 };
     std::atomic<int> m_lastTaskbarDpi{ 0 };
+    std::atomic<bool> m_lastTaskbarDoubleLine{ false };
 };
 
 } // namespace av

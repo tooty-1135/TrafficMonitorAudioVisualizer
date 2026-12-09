@@ -6,6 +6,7 @@ add_executable(AudioVisualizerTests
     SpectrumTests.cpp
     AudioPipelineTests.cpp
     MediaTests.cpp
+    LayoutTests.cpp
 )
 target_link_libraries(AudioVisualizerTests PRIVATE AudioVisualizerCore shlwapi)
 set_target_properties(AudioVisualizerTests PROPERTIES

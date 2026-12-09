@@ -12,6 +12,7 @@
 #include "MediaSession.h"
 #include "Renderer.h"
 #include "RepaintScheduler.h"
+#include "SliceLayout.h"
 #include "SpectrumAnalyzer.h"
 #include "Strings.h"
 
@@ -83,6 +84,11 @@ private:
     // UI 執行緒：模板只在設定、介面語言或快照 version 變更時重新展開（A.4）
     const MediaView& CurrentMediaView(const std::shared_ptr<const Config>& cfg);
     std::wstring AppDisplayName(const MediaSnapshot& snapshot, const Config& cfg, UiLanguage lang) const;
+    // 任何執行緒：最近是否有文字在跑馬燈（重繪排程的「需要動畫」條件，C.4）
+    bool MarqueeAnimating() const;
+    // UI 執行緒：切片在某個情境目前的配對狀態（4.6.3）
+    SlicePairing CurrentSlicePairing(DrawTarget target) const;
+    std::wstring SliceStatusText(DrawTarget target, UiLanguage lang) const;
 
     std::array<VisualizerItem, kItemCount> m_items;
 
@@ -119,6 +125,10 @@ private:
     };
     MediaViewCache m_mediaView; // UI 執行緒
     CoverCache m_covers;        // UI 執行緒
+
+    // ---- 模組 C：跑馬燈與切片拼接 ----
+    MarqueeStore m_marquees;                        // UI 執行緒
+    std::atomic<double> m_lastScrollMs{ -1.0e12 }; // 最近一次畫出捲動中文字的時間（UI 執行緒寫入）
 
     // ---- 統計（驗證高幀率重繪與閒置停止）----
     std::array<std::atomic<long long>, kDrawTargetCount> m_frameCounts{}; // UI 執行緒寫入

@@ -53,6 +53,7 @@ public:
     };
 
     Result OnItemDrawn(int itemIndex, double nowMs);
+    long long CurrentFrame() const { return m_frame; }
 
 private:
     unsigned m_drawnMask{};
@@ -153,6 +154,7 @@ public:
 
     DibSurface& Surface(DrawTarget target, ItemKind kind);
     ItemDrawRecord LastRecord(DrawTarget target, ItemKind kind) const;
+    long long CurrentFrame(DrawTarget target) const { return m_targets[Index(target)].frames.CurrentFrame(); }
 
     // 任何執行緒：本插件在該視窗中最近兩幀內畫過的所有項目矩形的聯集（InvalidateRect 用；預覽不提供）
     RECT RepaintRect(DrawTarget target) const;
