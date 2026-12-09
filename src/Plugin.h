@@ -9,6 +9,8 @@
 #include "HostWindows.h"
 #include "Items.h"
 #include "ItemKind.h"
+#include "MediaSession.h"
+#include "Renderer.h"
 #include "RepaintScheduler.h"
 #include "SpectrumAnalyzer.h"
 #include "Strings.h"
@@ -78,6 +80,9 @@ private:
     // 宿主監控執行緒（DataRequired）：每 5 秒統計一次繪製與重繪頻率，寫入除錯輸出
     void UpdateStats();
     std::wstring DiagnosticsText(UiLanguage lang) const;
+    // UI 執行緒：模板只在設定、介面語言或快照 version 變更時重新展開（A.4）
+    const MediaView& CurrentMediaView(const std::shared_ptr<const Config>& cfg);
+    std::wstring AppDisplayName(const MediaSnapshot& snapshot, const Config& cfg, UiLanguage lang) const;
 
     std::array<VisualizerItem, kItemCount> m_items;
 
@@ -95,14 +100,25 @@ private:
     RepaintScheduler m_repaint;
     AudioPipeline m_pipeline; // 只在音訊執行緒使用
     AudioCapture m_audio;
-    // 模組 A（第 11 節步驟 4）提供；之前一律視為有播放中的媒體
-    std::atomic<bool> m_mediaPlaying{ true };
     struct FrameSpectrumCache
     {
         long long frame{ -1 };
         SpectrumView view;
     };
     std::array<FrameSpectrumCache, kDrawTargetCount> m_frameSpectrum{}; // UI 執行緒
+
+    // ---- 模組 A：媒體資訊（GSMTC 執行緒 → 快照 → 繪圖端）----
+    MediaSession m_media;
+    struct MediaViewCache
+    {
+        bool valid{};
+        std::uint64_t version{};
+        std::shared_ptr<const Config> config; // 持有參照：避免新設定配置在同一個位址而被誤認為沒有變更
+        UiLanguage language{};
+        MediaView view;
+    };
+    MediaViewCache m_mediaView; // UI 執行緒
+    CoverCache m_covers;        // UI 執行緒
 
     // ---- 統計（驗證高幀率重繪與閒置停止）----
     std::array<std::atomic<long long>, kDrawTargetCount> m_frameCounts{}; // UI 執行緒寫入

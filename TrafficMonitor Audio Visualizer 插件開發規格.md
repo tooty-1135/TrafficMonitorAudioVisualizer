@@ -112,6 +112,7 @@ extern "C" ITMPlugin* TMPluginGetInstance();   // 以 .def 匯出
 #### A.1 執行緒模型
 - 專用背景執行緒，執行 `winrt::init_apartment(winrt::apartment_type::multi_threaded)`。**不可在宿主 UI 執行緒或監控執行緒上初始化或呼叫任何 WinRT API**（宿主 UI 為 MFC/STA，在 STA 上 `.get()` 會拋出例外）。
 - 在該執行緒上 `RequestAsync()` 取得 `GlobalSystemMediaTransportControlsSessionManager`，訂閱 `CurrentSessionChanged`、`SessionsChanged`，並對目前工作階段訂閱 `MediaPropertiesChanged`、`PlaybackInfoChanged`、`TimelinePropertiesChanged`（可選）。
+- **`PlaybackInfoChanged` 不可靠**（HB §0.7：事件到時狀態可能還沒更新，之後不再送事件）：有工作階段時每 500 ms 重讀一次播放狀態作為退路，狀態沒變不更新快照。
 - 切換工作階段時**先解除舊工作階段的事件訂閱**（保存 `event_token`），再訂閱新的。
 - 所有 WinRT 呼叫包在 `try/catch (winrt::hresult_error const&)` 中；失敗時清空快取並在 5 秒後重試，不得拋出到執行緒外。
 - 結果寫入受 `std::mutex` 保護的 `MediaSnapshot`（含遞增的 `version` 欄位），繪圖端與 `GetTooltipInfo` 只複製快照。
@@ -133,7 +134,7 @@ extern "C" ITMPlugin* TMPluginGetInstance();   // 以 .def 匯出
 #### A.3 來源 App 名稱解析（`{app}`）
 AUMID 沒有統一格式（例如 `Spotify.exe`、`Chrome`、`MSEdge`、Firefox 的雜湊值、UWP 的 `PackageFamilyName!App`），依序嘗試：
 1. **內建對照表**（不分大小寫、可做子字串比對）：Spotify、Chrome、Edge、Firefox、Apple Music、iTunes、foobar2000、AIMP、MusicBee、VLC、PotPlayer、網易雲音樂、QQ 音樂、KKBOX、YouTube Music（PWA）等。
-2. **UWP / 封裝應用**：`AppInfo::GetFromAppUserModelId()`（Windows 10 2004+，以 `ApiInformation` 檢查是否可用）取 `DisplayInfo().DisplayName()`。
+2. **UWP / 封裝應用**：`AppInfo::GetFromAppUserModelId()`（Windows 10 2004+，以 `ApiInformation` 檢查是否可用）取 `DisplayInfo().DisplayName()`。查不到時改用「開始」功能表登記的名稱：`SHCreateItemFromParsingName("shell:AppsFolder\<AUMID>")` 的 `SIGDN_NORMALDISPLAY`（自訂 AUMID 的桌面 App，例如實測的 `Metrolist.Desktop` → `Metrolist`）。
 3. **Win32 執行檔名**：AUMID 以 `.exe` 結尾時，去掉副檔名並將首字母大寫。
 4. 都失敗時顯示原始 AUMID。
 - 對照表可由使用者在 ini 的 `[AppNames]` 區段擴充（`AUMID子字串=顯示名稱`）。
@@ -154,6 +155,7 @@ AUMID 沒有統一格式（例如 `Spotify.exe`、`Chrome`、`MSEdge`、Firefox 
 
 - 共有 **3 組模板**：「單行模板」「雙行第一行模板」「雙行第二行模板」。預設值見第 10 節。
 - 輸出結果只做前後空白修剪，不做其他猜測式清理。
+- 容錯：不認得的佔位符（例如打錯字的 `{titel}`）原樣輸出且不算空值；沒有對應 `}` 的 `{`、多出來的 `]`、其他字元前的 `\` 都當作一般字元；沒有對應 `]` 的 `[` 視為延伸到結尾的區段。
 - 結果為空時顯示「無媒體時的提示文字」設定值（可為空）。
 - 模板解析結果快取，只在模板或快照 `version` 變更時重算。
 - 引擎為純函式，附單元測試。
@@ -167,7 +169,7 @@ AUMID 沒有統一格式（例如 `Spotify.exe`、`Chrome`、`MSEdge`、Firefox 
 
 #### A.6 專輯封面
 - 在 GSMTC 執行緒上：`Thumbnail().OpenReadAsync()` → `CreateStreamOverRandomAccessStream` 取得 `IStream` → WIC 解碼 → 轉換為 `32bppPBGRA` → **複製像素**建立點陣圖（不保留對串流的參照）。
-- 快取鍵：`AUMID + Title + Artist + Album`；只在鍵改變時重新解碼。
+- 快取鍵：`AUMID + Title + Artist + Album`。鍵改變時一定重新解碼；鍵相同時，收到 `MediaPropertiesChanged` 也重新解碼一次（許多 App 的封面比標題晚送達），像素相同就沿用舊的點陣圖（快照 `version` 不變），取不到封面時保留舊的。
 - 解碼後預先縮放到最近一次繪製尺寸並快取縮放結果，避免每幀高品質縮放。
 - 解碼失敗、無封面或尺寸為 0 時，使用內建向量音符圖示（以文字顏色繪製）。
 - 支援圓角半徑設定（0 = 直角）。

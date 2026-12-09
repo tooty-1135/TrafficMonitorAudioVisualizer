@@ -3,7 +3,7 @@
 
 #define IDI_PLUGIN 101
 
-// 字串表：繁體中文與英文兩份，ID 相同（Strings.cpp 依語言以 FindResourceEx 載入）
+// 字串表：繁體中文與英文兩份，ID 相同（Strings.cpp 依語言以 FindResourceEx 載入 kFirstStringId 起的範圍）
 #define IDS_PLUGIN_NAME 1000
 #define IDS_PLUGIN_DESCRIPTION 1001
 #define IDS_CMD_SETTINGS 1002
@@ -20,6 +20,16 @@
 #define IDS_SPECTRUM_ANIMATING 1013
 #define IDS_SPECTRUM_STILL 1014
 #define IDS_SPECTRUM_IDLE 1015
+#define IDS_STATUS_PLAYING 1016
+#define IDS_STATUS_PAUSED 1017
+#define IDS_STATUS_STOPPED 1018
+#define IDS_DIAG_MEDIA 1019
+#define IDS_DIAG_NO_MEDIA 1030
+#define IDS_TIP_TITLE 1031
+#define IDS_TIP_ARTIST 1032
+#define IDS_TIP_ALBUM 1033
+#define IDS_TIP_APP 1034
+#define IDS_TIP_STATUS 1035
 
 // 項目名稱：IDS_ITEM_FIRST + ItemKind
 #define IDS_ITEM_FIRST 1020

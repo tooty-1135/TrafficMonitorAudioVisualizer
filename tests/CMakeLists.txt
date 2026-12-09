@@ -5,8 +5,9 @@ add_executable(AudioVisualizerTests
     RendererTests.cpp
     SpectrumTests.cpp
     AudioPipelineTests.cpp
+    MediaTests.cpp
 )
-target_link_libraries(AudioVisualizerTests PRIVATE AudioVisualizerCore)
+target_link_libraries(AudioVisualizerTests PRIVATE AudioVisualizerCore shlwapi)
 set_target_properties(AudioVisualizerTests PROPERTIES
     RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/bin
 )

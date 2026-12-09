@@ -55,8 +55,13 @@ TEST_CASE("Renderer: widths follow settings, not content")
     CHECK(ComputeItemWidthPx(ItemKind::AudioSpectrum, d, 25, 120) == 119 + 2 * 3);
 }
 
-TEST_CASE("Renderer: placeholder draws every item kind")
+TEST_CASE("Renderer: every item kind draws something")
 {
+    MediaView media;
+    media.hasSession = true;
+    media.status = PlaybackState::Playing;
+    media.single = media.line1 = media.line2 = L"Song - Singer";
+    CoverCache covers;
     SpectrumView spectrum;
     spectrum.bands = 24;
     for (int b = 0; b < 24; ++b)
@@ -82,7 +87,7 @@ TEST_CASE("Renderer: placeholder draws every item kind")
         {
             PargbCanvas canvas(scratch, target.Dc(), 0, 0, 300, 24);
             CHECK(canvas.Ok());
-            RenderPlaceholder(canvas.Graphics(), static_cast<ItemKind>(k), info, Config{}, L"Placeholder", spectrum);
+            RenderItem(canvas.Graphics(), static_cast<ItemKind>(k), info, Config{}, spectrum, media, covers);
         }
         GdiFlush();
         int changed = 0;

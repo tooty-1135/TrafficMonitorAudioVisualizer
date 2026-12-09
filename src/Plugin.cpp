@@ -1,5 +1,6 @@
 #include "Plugin.h"
 
+#include "AppNameResolver.h"
 #include "Renderer.h"
 #include "Version.h"
 #include "resource.h"
@@ -15,14 +16,14 @@ namespace
 constexpr int kCommandSettings = 0;
 constexpr int kCommandCount = 1;
 
-unsigned TargetLabelId(DrawTarget t)
+unsigned StatusTextId(PlaybackState s)
 {
-    switch (t)
+    switch (s)
     {
-    case DrawTarget::Taskbar: return IDS_TARGET_TASKBAR;
-    case DrawTarget::MainWindow: return IDS_TARGET_MAIN;
-    case DrawTarget::SkinPreview:
-    default: return IDS_TARGET_PREVIEW;
+    case PlaybackState::Playing: return IDS_STATUS_PLAYING;
+    case PlaybackState::Paused: return IDS_STATUS_PAUSED;
+    case PlaybackState::Stopped:
+    default: return IDS_STATUS_STOPPED;
     }
 }
 } // namespace
@@ -43,7 +44,9 @@ AudioVisualizerPlugin::AudioVisualizerPlugin()
           .invalidate = [this](int fps) { InvalidateHostWindows(fps); },
       }),
       m_pipeline(m_spectrum, [this] { m_repaint.RequestFrame(); }),
-      m_audio(m_pipeline, [this] { return MakePipelineParams(*m_config.Get(), m_mediaPlaying.load()); })
+      m_audio(m_pipeline, [this] { return MakePipelineParams(*m_config.Get(), m_media.AnyPlaying()); }),
+      // 快照變更時喚醒重繪執行緒（C.4）：靜止時也會補發一次重繪，文字與封面立即更新
+      m_media([this] { m_repaint.RequestFrame(); })
 {
 }
 
@@ -52,6 +55,7 @@ AudioVisualizerPlugin::~AudioVisualizerPlugin()
 {
     m_stopping = true;
     m_audio.RequestStop();
+    m_media.RequestStop();
     m_repaint.RequestStop();
 }
 
@@ -96,11 +100,33 @@ const wchar_t* AudioVisualizerPlugin::GetInfo(PluginInfoIndex index)
     });
 }
 
-// UI 執行緒：從最新媒體快照重建（媒體模組在步驟 4 加入；目前沒有媒體資訊）
+// UI 執行緒：每次都從最新媒體快照重建（2.2）；無媒體時回傳空字串
 const wchar_t* AudioVisualizerPlugin::GetTooltipInfo()
 {
-    m_tooltip.clear();
-    return m_tooltip.c_str();
+    return Guarded<const wchar_t*>(L"", [&]() -> const wchar_t*
+    {
+        m_tooltip.clear();
+        const auto snapshot = m_media.Snapshot();
+        if (!snapshot->hasSession)
+            return m_tooltip.c_str();
+        const auto lang = Language();
+        const auto cfg = m_config.Get();
+        auto add = [&](unsigned labelId, const std::wstring& value)
+        {
+            if (value.empty())
+                return;
+            if (!m_tooltip.empty())
+                m_tooltip += L"\n";
+            m_tooltip += Str(labelId, lang);
+            m_tooltip += value;
+        };
+        add(IDS_TIP_TITLE, snapshot->title);
+        add(IDS_TIP_ARTIST, snapshot->artist);
+        add(IDS_TIP_ALBUM, snapshot->album);
+        add(IDS_TIP_APP, AppDisplayName(*snapshot, *cfg, lang));
+        add(IDS_TIP_STATUS, Str(StatusTextId(snapshot->status), lang));
+        return m_tooltip.c_str();
+    });
 }
 
 void AudioVisualizerPlugin::OnExtenedInfo(ExtendedInfoIndex index, const wchar_t* data)
@@ -218,6 +244,30 @@ void AudioVisualizerPlugin::StartBackgroundThreads()
     m_threadsStarted = true;
     GuardedVoid([&] { m_repaint.Start(); });
     GuardedVoid([&] { m_audio.Start(); });
+    GuardedVoid([&] { m_media.Start(); });
+}
+
+std::wstring AudioVisualizerPlugin::AppDisplayName(const MediaSnapshot& snapshot, const Config& cfg,
+                                                   UiLanguage lang) const
+{
+    return ResolveAppName(snapshot.aumid, snapshot.packagedAppName, cfg.appNames, lang == UiLanguage::ZhTW);
+}
+
+const MediaView& AudioVisualizerPlugin::CurrentMediaView(const std::shared_ptr<const Config>& cfg)
+{
+    const auto snapshot = m_media.Snapshot();
+    const auto lang = Language();
+    MediaViewCache& c = m_mediaView;
+    if (!c.valid || c.version != snapshot->version || c.config != cfg || c.language != lang)
+    {
+        c.view = MakeMediaView(*snapshot, *cfg, AppDisplayName(*snapshot, *cfg, lang),
+                               Str(StatusTextId(snapshot->status), lang));
+        c.valid = true;
+        c.version = snapshot->version;
+        c.config = cfg;
+        c.language = lang;
+    }
+    return c.view;
 }
 
 const SpectrumView& AudioVisualizerPlugin::FrameSpectrum(const ItemDrawInfo& info)
@@ -285,8 +335,25 @@ std::wstring AudioVisualizerPlugin::DiagnosticsText(UiLanguage lang) const
                                                           : IDS_SPECTRUM_STILL,
                                     lang);
     const double rms = m_spectrum.RmsDb();
-    return std::vformat(Str(IDS_DIAGNOSTICS, lang), std::make_wformat_args(audio, state, rms, rates.taskbarFps,
-                                                                           rates.mainFps, rates.invalidatesPerSec));
+    std::wstring text = std::vformat(Str(IDS_DIAGNOSTICS, lang),
+                                     std::make_wformat_args(audio, state, rms, rates.taskbarFps, rates.mainFps,
+                                                            rates.invalidatesPerSec));
+
+    const auto snapshot = m_media.Snapshot();
+    text += L"\n";
+    if (snapshot->hasSession)
+    {
+        std::wstring app = AppDisplayName(*snapshot, *m_config.Get(), lang);
+        const std::wstring& status = Str(StatusTextId(snapshot->status), lang);
+        std::wstring title = snapshot->title;
+        std::wstring aumid = snapshot->aumid;
+        text += std::vformat(Str(IDS_DIAG_MEDIA, lang), std::make_wformat_args(app, status, title, aumid));
+    }
+    else
+    {
+        text += Str(IDS_DIAG_NO_MEDIA, lang);
+    }
+    return text;
 }
 
 void AudioVisualizerPlugin::InvalidateHostWindows(int fps)
@@ -343,9 +410,7 @@ void AudioVisualizerPlugin::DrawItem(VisualizerItem& item, HDC hdc, int x, int y
     if (!canvas.Ok())
         return;
 
-    const auto lang = Language();
-    std::wstring label = Str(IDS_ITEM_FIRST + Index(item.Kind()), lang) + L" · " + Str(TargetLabelId(info.target), lang);
-    RenderPlaceholder(canvas.Graphics(), item.Kind(), info, *cfg, label, spectrum);
+    RenderItem(canvas.Graphics(), item.Kind(), info, *cfg, spectrum, CurrentMediaView(cfg), m_covers);
 }
 
 // 設定視窗在第 11 節步驟 6 實作；目前顯示診斷資訊，並可直接開啟設定檔編輯

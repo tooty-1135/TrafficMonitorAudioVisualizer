@@ -10,13 +10,9 @@ namespace av
 {
 namespace
 {
-constexpr unsigned kAllStringIds[]{
-    IDS_PLUGIN_NAME,         IDS_PLUGIN_DESCRIPTION,   IDS_CMD_SETTINGS,          IDS_SETTINGS_TITLE,
-    IDS_SETTINGS_PLACEHOLDER, IDS_HOST_API8,           IDS_HOST_LEGACY,           IDS_WINDOW_NOT_FOUND,
-    IDS_TARGET_TASKBAR,      IDS_TARGET_MAIN,          IDS_TARGET_PREVIEW,        IDS_ITEM_MEDIA_PANEL,
-    IDS_ITEM_MEDIA_INFO,     IDS_ITEM_MEDIA_COVER,     IDS_ITEM_AUDIO_SPECTRUM,   IDS_ITEM_MEDIA_PANEL_TOP,
-    IDS_ITEM_MEDIA_PANEL_BOTTOM,
-};
+// 載入這個範圍內所有存在的字串：新增字串時不必另外登記（步驟 3 曾因漏登記而讀到空字串）
+constexpr unsigned kFirstStringId = 1000;
+constexpr unsigned kLastStringId = 1199;
 
 constexpr LANGID kLangIds[2]{
     MAKELANGID(LANG_CHINESE, SUBLANG_CHINESE_TRADITIONAL),
@@ -57,10 +53,12 @@ const std::array<Table, 2>& Tables()
     std::call_once(once,
                    []
                    {
-                       for (unsigned id : kAllStringIds)
+                       for (unsigned id = kFirstStringId; id <= kLastStringId; ++id)
                        {
                            std::wstring en = LoadStringForLanguage(id, kLangIds[1]);
                            std::wstring zh = LoadStringForLanguage(id, kLangIds[0]);
+                           if (en.empty() && zh.empty())
+                               continue;
                            tables[0][id] = zh.empty() ? en : zh;
                            tables[1][id] = en.empty() ? zh : en;
                        }
