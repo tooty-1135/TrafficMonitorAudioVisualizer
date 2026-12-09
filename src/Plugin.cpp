@@ -1,0 +1,267 @@
+#include "Plugin.h"
+
+#include "Renderer.h"
+#include "Version.h"
+#include "resource.h"
+
+#include <shellapi.h>
+
+#include <cstdint>
+
+namespace av
+{
+namespace
+{
+constexpr int kCommandSettings = 0;
+constexpr int kCommandCount = 1;
+
+unsigned TargetLabelId(DrawTarget t)
+{
+    switch (t)
+    {
+    case DrawTarget::Taskbar: return IDS_TARGET_TASKBAR;
+    case DrawTarget::MainWindow: return IDS_TARGET_MAIN;
+    case DrawTarget::SkinPreview:
+    default: return IDS_TARGET_PREVIEW;
+    }
+}
+} // namespace
+
+AudioVisualizerPlugin& AudioVisualizerPlugin::Instance()
+{
+    static AudioVisualizerPlugin instance;
+    return instance;
+}
+
+AudioVisualizerPlugin::AudioVisualizerPlugin()
+    : m_items{ VisualizerItem{ ItemKind::MediaPanel },    VisualizerItem{ ItemKind::MediaInfo },
+               VisualizerItem{ ItemKind::MediaCover },    VisualizerItem{ ItemKind::AudioSpectrum },
+               VisualizerItem{ ItemKind::MediaPanelTop }, VisualizerItem{ ItemKind::MediaPanelBottom } }
+{
+}
+
+AudioVisualizerPlugin::~AudioVisualizerPlugin()
+{
+    m_stopping = true;
+}
+
+// ---------------------------------------------------------------------------
+// ITMPlugin
+// ---------------------------------------------------------------------------
+IPluginItem* AudioVisualizerPlugin::GetItem(int index)
+{
+    if (index >= 0 && index < kItemCount)
+        return &m_items[index];
+    return nullptr;
+}
+
+// 宿主的監控背景執行緒（約每秒一次）：只做低成本、非阻塞的工作
+void AudioVisualizerPlugin::DataRequired()
+{
+    m_config.CheckExternalChange();
+}
+
+ITMPlugin::OptionReturn AudioVisualizerPlugin::ShowOptionsDialog(void* hParent)
+{
+    return Guarded(OR_OPTION_UNCHANGED,
+                   [&] { return OpenSettings(static_cast<HWND>(hParent)) ? OR_OPTION_CHANGED : OR_OPTION_UNCHANGED; });
+}
+
+const wchar_t* AudioVisualizerPlugin::GetInfo(PluginInfoIndex index)
+{
+    return Guarded<const wchar_t*>(L"", [&]() -> const wchar_t*
+    {
+        const auto lang = Language();
+        switch (index)
+        {
+        case TMI_NAME: return Str(IDS_PLUGIN_NAME, lang).c_str();
+        case TMI_DESCRIPTION: return Str(IDS_PLUGIN_DESCRIPTION, lang).c_str();
+        case TMI_AUTHOR: return L"Asteroid";
+        case TMI_COPYRIGHT: return L"Copyright (C) 2026 Asteroid";
+        case TMI_VERSION: return AV_VERSION_WSTR;
+        case TMI_URL: return L"";
+        default: return L"";
+        }
+    });
+}
+
+// UI 執行緒：從最新媒體快照重建（媒體模組在步驟 4 加入；目前沒有媒體資訊）
+const wchar_t* AudioVisualizerPlugin::GetTooltipInfo()
+{
+    m_tooltip.clear();
+    return m_tooltip.c_str();
+}
+
+void AudioVisualizerPlugin::OnExtenedInfo(ExtendedInfoIndex index, const wchar_t* data)
+{
+    GuardedVoid([&]
+    {
+        switch (index)
+        {
+        case EI_DRAW_TASKBAR_WND: m_draw.OnDrawTaskbarWnd(data); break;
+        case EI_VALUE_TEXT_COLOR: m_draw.OnTextColor(true, data); break;
+        case EI_LABEL_TEXT_COLOR: m_draw.OnTextColor(false, data); break;
+        case EI_CONFIG_DIR:
+            if (data != nullptr)
+                m_hostConfigDir = data;
+            break;
+        default: break;
+        }
+    });
+}
+
+void* AudioVisualizerPlugin::GetPluginIcon()
+{
+    if (m_icon == nullptr)
+    {
+        m_icon = static_cast<HICON>(LoadImageW(ThisModule(), MAKEINTRESOURCEW(IDI_PLUGIN), IMAGE_ICON,
+                                               GetSystemMetrics(SM_CXSMICON), GetSystemMetrics(SM_CYSMICON),
+                                               LR_DEFAULTCOLOR | LR_SHARED));
+    }
+    return m_icon;
+}
+
+int AudioVisualizerPlugin::GetCommandCount()
+{
+    return kCommandCount;
+}
+
+const wchar_t* AudioVisualizerPlugin::GetCommandName(int command_index)
+{
+    if (command_index != kCommandSettings)
+        return nullptr;
+    return Guarded<const wchar_t*>(L"", [&] { return Str(IDS_CMD_SETTINGS, Language()).c_str(); });
+}
+
+void* AudioVisualizerPlugin::GetCommandIcon(int command_index)
+{
+    return command_index == kCommandSettings ? GetPluginIcon() : nullptr;
+}
+
+void AudioVisualizerPlugin::OnPluginCommand(int command_index, void* hWnd, void* /*para*/)
+{
+    if (command_index == kCommandSettings)
+        GuardedVoid([&] { OpenSettings(static_cast<HWND>(hWnd)); });
+}
+
+int AudioVisualizerPlugin::IsCommandChecked(int /*command_index*/)
+{
+    return 0;
+}
+
+// 呼叫順序（實測）：OnExtenedInfo(EI_CONFIG_DIR) → OnInitialize → 其餘 OnExtenedInfo → 開始繪製
+void AudioVisualizerPlugin::OnInitialize(ITrafficMonitor* pApp)
+{
+    GuardedVoid([&]
+    {
+        m_app = pApp;
+        m_hostApi = pApp != nullptr ? pApp->GetAPIVersion() : -1;
+
+        std::wstring host_dir = m_hostConfigDir;
+        if (host_dir.empty() && pApp != nullptr && pApp->GetPluginConfigDir() != nullptr)
+            host_dir = pApp->GetPluginConfigDir();
+        m_config.Initialize(ResolveConfigDirectory(host_dir) + kConfigFileName);
+        UpdateLanguage();
+
+        m_hosts.SetHost(pApp, m_hostApi);
+        EnsureGdiplus();
+
+        DebugLog(L"OnInitialize: TrafficMonitor {} ITrafficMonitor API {} -> {}; config '{}'",
+                 (pApp != nullptr && pApp->GetVersion() != nullptr) ? pApp->GetVersion() : L"?", m_hostApi.load(),
+                 m_hostApi >= 1 ? L"API 8 features enabled" : L"1.86 compatibility", m_config.Path());
+    });
+}
+
+// ---------------------------------------------------------------------------
+// 內部
+// ---------------------------------------------------------------------------
+int AudioVisualizerPlugin::QueryDpi(ITrafficMonitor::DPIType type) const
+{
+    ITrafficMonitor* app = m_app.load();
+    int dpi = app != nullptr ? app->GetDPI(type) : 96;
+    return dpi > 0 ? dpi : 96;
+}
+
+void AudioVisualizerPlugin::UpdateLanguage()
+{
+    ITrafficMonitor* app = m_app.load();
+    m_language = ResolveUiLanguage(m_config.Get()->language, app != nullptr ? app->GetLanguageId() : 0);
+}
+
+bool AudioVisualizerPlugin::EnsureGdiplus()
+{
+    if (!m_gdiplusReady)
+    {
+        Gdiplus::GdiplusStartupInput input;
+        m_gdiplusReady = Gdiplus::GdiplusStartup(&m_gdiplusToken, &input, nullptr) == Gdiplus::Ok;
+        // 不呼叫 GdiplusShutdown：沒有安全的時機（解構時持有 loader lock），行程結束時由系統回收
+    }
+    return m_gdiplusReady;
+}
+
+void AudioVisualizerPlugin::OnUiTick()
+{
+    if (m_config.ReloadIfChanged())
+    {
+        UpdateLanguage();
+        DebugLog(L"設定檔已重新載入：{}", m_config.Path());
+    }
+    m_hosts.RefreshFromHost();
+}
+
+void AudioVisualizerPlugin::DrawItem(VisualizerItem& item, HDC hdc, int x, int y, int w, int h, bool darkMode)
+{
+    if (hdc == nullptr)
+        return;
+    OnUiTick();
+
+    const auto cfg = m_config.Get();
+    const ItemDrawInfo info = m_draw.BeginItem(item.Kind(), hdc, x, y, w, h, darkMode, *cfg, m_app.load());
+    if (info.target == DrawTarget::Taskbar)
+        item.RecordTaskbarHeight(h, info.dpi);
+    if (w <= 0 || h <= 0 || !EnsureGdiplus())
+        return;
+
+    PargbCanvas canvas(m_draw.Surface(info.target, item.Kind()), hdc, x, y, w, h);
+    if (!canvas.Ok())
+        return;
+
+    const auto lang = Language();
+    std::wstring label = Str(IDS_ITEM_FIRST + Index(item.Kind()), lang) + L" · " + Str(TargetLabelId(info.target), lang);
+    RenderPlaceholder(canvas.Graphics(), item.Kind(), info, *cfg, label);
+}
+
+// 設定視窗在第 11 節步驟 6 實作；目前顯示診斷資訊，並可直接開啟設定檔編輯
+bool AudioVisualizerPlugin::OpenSettings(HWND parent)
+{
+    if (m_settingsOpen)
+        return false;
+    m_settingsOpen = true;
+    struct ResetFlag
+    {
+        bool& flag;
+        ~ResetFlag() { flag = false; }
+    } reset{ m_settingsOpen };
+
+    const auto lang = Language();
+    ITrafficMonitor* app = m_app.load();
+    std::wstring version = AV_VERSION_WSTR;
+    std::wstring host_version = (app != nullptr && app->GetVersion() != nullptr) ? app->GetVersion() : L"?";
+    int host_api = m_hostApi.load();
+    const std::wstring& host_desc = Str(host_api >= 1 ? IDS_HOST_API8 : IDS_HOST_LEGACY, lang);
+    std::wstring path = m_config.Path();
+    auto hwnd_text = [&](HWND h)
+    { return h != nullptr ? std::format(L"0x{:X}", reinterpret_cast<std::uintptr_t>(h)) : Str(IDS_WINDOW_NOT_FOUND, lang); };
+    std::wstring main_text = hwnd_text(m_hosts.Get(HostWindow::Main));
+    std::wstring taskbar_text = hwnd_text(m_hosts.Get(HostWindow::Taskbar));
+
+    std::wstring body = std::vformat(Str(IDS_SETTINGS_PLACEHOLDER, lang),
+                                     std::make_wformat_args(version, host_version, host_api, host_desc, path, main_text,
+                                                            taskbar_text));
+    int answer = MessageBoxW(parent, body.c_str(), Str(IDS_SETTINGS_TITLE, lang).c_str(), MB_YESNO | MB_ICONINFORMATION);
+    if (answer == IDYES && !path.empty())
+        ShellExecuteW(parent, L"open", path.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
+    return false;
+}
+
+} // namespace av

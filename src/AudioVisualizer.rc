@@ -1,0 +1,88 @@
+#pragma code_page(65001)
+
+#include <winresrc.h>
+#include "resource.h"
+#include "Version.h"
+
+LANGUAGE LANG_NEUTRAL, SUBLANG_NEUTRAL
+
+IDI_PLUGIN ICON "res/AudioVisualizer.ico"
+
+VS_VERSION_INFO VERSIONINFO
+ FILEVERSION AV_VERSION_MAJOR, AV_VERSION_MINOR, AV_VERSION_PATCH, 0
+ PRODUCTVERSION AV_VERSION_MAJOR, AV_VERSION_MINOR, AV_VERSION_PATCH, 0
+ FILEFLAGSMASK VS_FFI_FILEFLAGSMASK
+ FILEFLAGS 0x0L
+ FILEOS VOS_NT_WINDOWS32
+ FILETYPE VFT_DLL
+ FILESUBTYPE VFT2_UNKNOWN
+BEGIN
+    BLOCK "StringFileInfo"
+    BEGIN
+        BLOCK "040904B0"
+        BEGIN
+            VALUE "FileDescription", "TrafficMonitor Audio Visualizer plugin"
+            VALUE "FileVersion", AV_VERSION_STR
+            VALUE "InternalName", "AudioVisualizer"
+            VALUE "OriginalFilename", "AudioVisualizer.dll"
+            VALUE "ProductName", "TrafficMonitor Audio Visualizer"
+            VALUE "ProductVersion", AV_VERSION_STR
+        END
+    END
+    BLOCK "VarFileInfo"
+    BEGIN
+        VALUE "Translation", 0x0409, 1200
+    END
+END
+
+// ---------------------------------------------------------------------------
+// 繁體中文
+// ---------------------------------------------------------------------------
+LANGUAGE LANG_CHINESE, SUBLANG_CHINESE_TRADITIONAL
+
+STRINGTABLE
+BEGIN
+    IDS_PLUGIN_NAME             "音訊視覺化"
+    IDS_PLUGIN_DESCRIPTION      "在主視窗與工作列顯示系統媒體資訊（曲目、演出者、封面）與即時音訊頻譜。"
+    IDS_CMD_SETTINGS            "音訊視覺化設定…"
+    IDS_SETTINGS_TITLE          "音訊視覺化"
+    IDS_SETTINGS_PLACEHOLDER    "設定視窗尚未完成，目前請直接編輯設定檔。\n\n插件版本：{}\nTrafficMonitor：{}（ITrafficMonitor API {}）\n{}\n\n設定檔：\n{}\n\n主視窗：{}\n工作列視窗：{}\n\n要開啟設定檔嗎？存檔後約 1 秒內自動套用。"
+    IDS_HOST_API8               "宿主支援 API 8：可以使用工作列雙行獨佔。"
+    IDS_HOST_LEGACY             "宿主為 1.86（API 7）：工作列雙行請使用切片組（雙行面板・上片／下片）。"
+    IDS_WINDOW_NOT_FOUND        "（未找到）"
+    IDS_TARGET_TASKBAR          "工作列"
+    IDS_TARGET_MAIN             "主視窗"
+    IDS_TARGET_PREVIEW          "預覽"
+    IDS_ITEM_MEDIA_PANEL        "媒體面板"
+    IDS_ITEM_MEDIA_INFO         "媒體資訊"
+    IDS_ITEM_MEDIA_COVER        "專輯封面"
+    IDS_ITEM_AUDIO_SPECTRUM     "音訊頻譜"
+    IDS_ITEM_MEDIA_PANEL_TOP    "雙行面板・上片"
+    IDS_ITEM_MEDIA_PANEL_BOTTOM "雙行面板・下片"
+END
+
+// ---------------------------------------------------------------------------
+// English
+// ---------------------------------------------------------------------------
+LANGUAGE LANG_ENGLISH, SUBLANG_ENGLISH_US
+
+STRINGTABLE
+BEGIN
+    IDS_PLUGIN_NAME             "Audio Visualizer"
+    IDS_PLUGIN_DESCRIPTION      "Shows system media info (title, artist, cover) and a live audio spectrum in the main window and the taskbar."
+    IDS_CMD_SETTINGS            "Audio Visualizer Settings..."
+    IDS_SETTINGS_TITLE          "Audio Visualizer"
+    IDS_SETTINGS_PLACEHOLDER    "The settings dialog is not finished yet; please edit the settings file directly.\n\nPlugin version: {}\nTrafficMonitor: {} (ITrafficMonitor API {})\n{}\n\nSettings file:\n{}\n\nMain window: {}\nTaskbar window: {}\n\nOpen the settings file now? Changes apply about 1 second after saving."
+    IDS_HOST_API8               "Host supports API 8: the taskbar exclusive two-line mode is available."
+    IDS_HOST_LEGACY             "Host is 1.86 (API 7): use the slice pair (Two-Line Panel Top / Bottom) for two lines on the taskbar."
+    IDS_WINDOW_NOT_FOUND        "(not found)"
+    IDS_TARGET_TASKBAR          "Taskbar"
+    IDS_TARGET_MAIN             "Main"
+    IDS_TARGET_PREVIEW          "Preview"
+    IDS_ITEM_MEDIA_PANEL        "Media Panel"
+    IDS_ITEM_MEDIA_INFO         "Media Info"
+    IDS_ITEM_MEDIA_COVER        "Album Cover"
+    IDS_ITEM_AUDIO_SPECTRUM     "Audio Spectrum"
+    IDS_ITEM_MEDIA_PANEL_TOP    "Two-Line Panel (Top)"
+    IDS_ITEM_MEDIA_PANEL_BOTTOM "Two-Line Panel (Bottom)"
+END

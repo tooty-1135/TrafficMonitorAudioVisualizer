@@ -1,0 +1,3 @@
+LIBRARY AudioVisualizer
+EXPORTS
+    TMPluginGetInstance
