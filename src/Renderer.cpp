@@ -2,7 +2,10 @@
 
 #include "TemplateEngine.h"
 
+#include <algorithm>
 #include <cmath>
+#include <cstdint>
+#include <memory>
 #include <initializer_list>
 #include <optional>
 #include <vector>
@@ -106,115 +109,99 @@ COLORREF StatusIconColor(const Config& cfg, const ItemDrawInfo& info)
 }
 
 // hDC 目前選入的字型（C.2）；取不到時使用 Segoe UI。雙行版面可依行高等比例縮小（下限 7pt）。
+// 文字一律以 GDI 灰階抗鋸齒量測與繪製（與宿主的 GDI 文字一致）：GDI+ 的抗鋸齒筆畫偏細偏淡，
+// 在淺色或透明工作列上看起來模糊。目標可能帶 alpha，所以不用 ClearType。
 class ItemFont
 {
 public:
-    explicit ItemFont(const ItemDrawInfo& info) : m_dpi(info.dpi > 0 ? info.dpi : 96)
+    explicit ItemFont(const ItemDrawInfo& info) : m_dpi(info.dpi > 0 ? info.dpi : 96), m_dc(CreateCompatibleDC(nullptr))
     {
-        if (info.font != nullptr)
+        LOGFONTW lf{};
+        if (info.font == nullptr || GetObjectW(info.font, sizeof(lf), &lf) <= 0)
         {
-            m_hdcFont.emplace(info.hdc, info.font);
-            if (m_hdcFont->GetLastStatus() == Gdiplus::Ok)
-            {
-                m_font = &*m_hdcFont;
-                return;
-            }
+            lf = {};
+            lf.lfHeight = -ScalePx(12, m_dpi);
+            lf.lfWeight = FW_NORMAL;
+            lf.lfCharSet = DEFAULT_CHARSET;
+            wcscpy_s(lf.lfFaceName, L"Segoe UI");
         }
-        m_fallback.emplace(L"Segoe UI", 12.0f * m_dpi / 96.0f, Gdiplus::FontStyleRegular, Gdiplus::UnitPixel);
-        m_font = &*m_fallback;
+        lf.lfQuality = ANTIALIASED_QUALITY;
+        m_base = lf;
+        Select(lf);
     }
     ItemFont(const ItemFont&) = delete;
     ItemFont& operator=(const ItemFont&) = delete;
-
-    const Gdiplus::Font* Get() const { return m_font; }
-    float LineHeight(const Gdiplus::Graphics& g) const { return m_font->GetHeight(&g); }
-
-    // 讓行高不超過 rowHeight（等比例縮小，字號下限 7pt）；不需要縮小時回傳原字型
-    const Gdiplus::Font* FitTo(const Gdiplus::Graphics& g, float rowHeight)
+    ~ItemFont()
     {
-        const float line = LineHeight(g);
-        if (line <= 0.0f || line <= rowHeight)
-            return m_font;
-        const float em_px = m_font->GetSize() * PixelsPerUnit(m_font->GetUnit());
+        if (m_dc && m_oldFont != nullptr)
+            SelectObject(m_dc.get(), m_oldFont);
+    }
+
+    HFONT Get() const { return m_font.get(); }
+    int LineHeight() const { return m_tm.tmHeight; }
+    // 跑馬燈用來判斷字型是否改變（改變就重新量測）
+    float SizeKey() const { return static_cast<float>(m_current.lfHeight); }
+
+    // 讓行高不超過 rowHeight（等比例縮小，字號下限 7pt）
+    void FitTo(int rowHeight)
+    {
+        if (m_current.lfHeight != m_base.lfHeight)
+            Select(m_base);
+        const int line = LineHeight();
+        if (line <= 0 || line <= rowHeight)
+            return;
+        // 字身高度 = 儲存格高度 − 內部行距
+        const float em_px = static_cast<float>(m_tm.tmHeight - m_tm.tmInternalLeading);
         const float min_px = kMinDoubleLineFontPt * static_cast<float>(m_dpi) / 72.0f;
-        float scale = rowHeight / line;
-        if (em_px > 0.0f && em_px * scale < min_px)
-            scale = min_px / em_px;
-        if (scale >= 1.0f)
-            return m_font;
-        Gdiplus::FontFamily family;
-        if (m_font->GetFamily(&family) != Gdiplus::Ok)
-            return m_font;
-        m_scaled.emplace(&family, m_font->GetSize() * scale, m_font->GetStyle(), m_font->GetUnit());
-        if (m_scaled->GetLastStatus() != Gdiplus::Ok)
-        {
-            m_scaled.reset();
-            return m_font;
-        }
-        return &*m_scaled;
+        float target = em_px * static_cast<float>(rowHeight) / static_cast<float>(line);
+        if (target < min_px)
+            target = min_px;
+        const int px = static_cast<int>(std::lround(target));
+        if (px <= 0 || px >= static_cast<int>(em_px))
+            return;
+        LOGFONTW lf = m_base;
+        lf.lfHeight = -px;
+        lf.lfWidth = 0;
+        Select(lf);
+    }
+
+    int Measure(const std::wstring& text) const
+    {
+        SIZE sz{};
+        if (!m_dc || text.empty() ||
+            !GetTextExtentPoint32W(m_dc.get(), text.c_str(), static_cast<int>(text.size()), &sz))
+            return 0;
+        return sz.cx;
     }
 
 private:
-    float PixelsPerUnit(Gdiplus::Unit unit) const
+    struct DeleteFont
     {
-        const float dpi = static_cast<float>(m_dpi);
-        switch (unit)
-        {
-        case Gdiplus::UnitPoint: return dpi / 72.0f;
-        case Gdiplus::UnitInch: return dpi;
-        case Gdiplus::UnitDocument: return dpi / 300.0f;
-        case Gdiplus::UnitMillimeter: return dpi / 25.4f;
-        default: return 1.0f; // UnitPixel、UnitWorld
-        }
+        void operator()(HFONT f) const noexcept { DeleteObject(f); }
+    };
+    using UniqueFont = std::unique_ptr<std::remove_pointer_t<HFONT>, DeleteFont>;
+
+    void Select(const LOGFONTW& lf)
+    {
+        UniqueFont font(CreateFontIndirectW(&lf));
+        if (!font || !m_dc)
+            return;
+        const HGDIOBJ old = SelectObject(m_dc.get(), font.get());
+        if (m_oldFont == nullptr)
+            m_oldFont = old;
+        m_font = std::move(font); // 舊字型已經選出，可以刪除
+        m_current = lf;
+        GetTextMetricsW(m_dc.get(), &m_tm);
     }
 
     int m_dpi;
-    std::optional<Gdiplus::Font> m_hdcFont;
-    std::optional<Gdiplus::Font> m_fallback;
-    std::optional<Gdiplus::Font> m_scaled;
-    const Gdiplus::Font* m_font{};
+    UniqueDc m_dc;
+    HGDIOBJ m_oldFont{};
+    UniqueFont m_font;
+    LOGFONTW m_base{};
+    LOGFONTW m_current{};
+    TEXTMETRICW m_tm{};
 };
-
-// 文字一律用同一種格式量測與繪製：緊貼字形（不加 GDI+ 預設的左右留白）、不換行、垂直置中
-void SetupTextFormat(Gdiplus::StringFormat& sf)
-{
-    sf.SetFormatFlags(sf.GetFormatFlags() | Gdiplus::StringFormatFlagsNoWrap |
-                      Gdiplus::StringFormatFlagsMeasureTrailingSpaces | Gdiplus::StringFormatFlagsNoClip);
-    sf.SetAlignment(Gdiplus::StringAlignmentNear);
-    sf.SetLineAlignment(Gdiplus::StringAlignmentCenter);
-    sf.SetTrimming(Gdiplus::StringTrimmingNone);
-}
-
-float MeasureTextWidth(const Gdiplus::Graphics& g, const std::wstring& text, const Gdiplus::Font* font)
-{
-    Gdiplus::StringFormat sf(Gdiplus::StringFormat::GenericTypographic());
-    SetupTextFormat(sf);
-    Gdiplus::RectF bounds;
-    g.MeasureString(text.c_str(), static_cast<INT>(text.size()), font, Gdiplus::PointF(0.0f, 0.0f), &sf, &bounds);
-    return bounds.Width;
-}
-
-// 在 rect 內畫一行文字；x 是文字起點（可以在 rect 左邊之外，跑馬燈用），超出 rect 的部分由呼叫端裁切
-void DrawTextAt(Gdiplus::Graphics& g, const std::wstring& text, float x, const Gdiplus::RectF& rect,
-                const Gdiplus::Font* font, const Gdiplus::Brush& brush)
-{
-    Gdiplus::StringFormat sf(Gdiplus::StringFormat::GenericTypographic());
-    SetupTextFormat(sf);
-    // 版面矩形取很寬，避免 GDI+ 因為矩形不夠寬而截斷
-    const Gdiplus::RectF layout(x, rect.Y, 100000.0f, rect.Height);
-    g.DrawString(text.c_str(), static_cast<INT>(text.size()), font, layout, &sf, &brush);
-}
-
-// 放不下又不捲動（皮膚預覽）：以省略號結尾
-void DrawTextEllipsis(Gdiplus::Graphics& g, const std::wstring& text, const Gdiplus::RectF& rect,
-                      const Gdiplus::Font* font, const Gdiplus::Brush& brush)
-{
-    Gdiplus::StringFormat sf(Gdiplus::StringFormat::GenericTypographic());
-    SetupTextFormat(sf);
-    sf.SetFormatFlags(sf.GetFormatFlags() & ~Gdiplus::StringFormatFlagsNoClip);
-    sf.SetTrimming(Gdiplus::StringTrimmingEllipsisCharacter);
-    g.DrawString(text.c_str(), static_cast<INT>(text.size()), font, rect, &sf, &brush);
-}
 
 // 兩端淡出：把 PARGB 圖層左右 fade px 內的像素（四個通道都是預乘值）依距離等比例縮小
 void ApplyEdgeFade(Gdiplus::Bitmap& layer, int fade, bool left, bool right)
@@ -248,6 +235,66 @@ void ApplyEdgeFade(Gdiplus::Bitmap& layer, int fade, bool left, bool right)
         }
     }
     layer.UnlockBits(&data);
+}
+
+// 一段文字畫在 (x, top, w, h) 內：先在黑底遮罩上以 GDI 畫白字，再把覆蓋率轉成預乘的文字顏色，
+// 整塊貼到畫布上（超出範圍的部分自然被裁掉）。starts：文字起點（相對於 x；跑馬燈有兩個）。
+struct TextRunStyle
+{
+    bool ellipsis{}; // 放不下時以省略號結尾
+    int fadePx{};    // 兩端淡出的寬度
+    bool fadeLeft{};
+    bool fadeRight{};
+};
+
+void DrawGdiText(Gdiplus::Graphics& g, const ItemFont& font, const std::wstring& text, COLORREF color, int x, int top,
+                 int w, int h, std::initializer_list<int> starts, const TextRunStyle& style)
+{
+    thread_local DibSurface mask; // 只在 UI 執行緒使用；尺寸不變時重複利用
+    if (w <= 0 || h <= 0 || font.Get() == nullptr || !mask.Ensure(w, h))
+        return;
+    auto* px = static_cast<uint32_t*>(mask.Bits());
+    std::fill_n(px, static_cast<size_t>(w) * h, 0u);
+
+    HDC dc = mask.Dc();
+    const HGDIOBJ old = SelectObject(dc, font.Get());
+    SetBkMode(dc, TRANSPARENT);
+    SetTextColor(dc, RGB(255, 255, 255));
+    SetTextAlign(dc, TA_LEFT | TA_TOP | TA_NOUPDATECP);
+    if (style.ellipsis)
+    {
+        RECT r{ 0, 0, w, h };
+        DrawTextW(dc, text.c_str(), static_cast<int>(text.size()), &r,
+                  DT_LEFT | DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS | DT_NOPREFIX);
+    }
+    else
+    {
+        const int y = (h - font.LineHeight()) / 2;
+        for (int sx : starts)
+            ExtTextOutW(dc, sx, y, 0, nullptr, text.c_str(), static_cast<UINT>(text.size()), nullptr);
+    }
+    SelectObject(dc, old);
+    GdiFlush();
+
+    // 灰階抗鋸齒：三個通道相同，取最大值當覆蓋率
+    const uint32_t cr = GetRValue(color), cg = GetGValue(color), cb = GetBValue(color);
+    for (size_t i = 0, n = static_cast<size_t>(w) * h; i < n; ++i)
+    {
+        const uint32_t m = px[i];
+        const uint32_t cov = (std::max)({ (m >> 16) & 0xFFu, (m >> 8) & 0xFFu, m & 0xFFu });
+        px[i] = cov == 0 ? 0u
+                         : (cov << 24) | (((cr * cov + 127) / 255) << 16) | (((cg * cov + 127) / 255) << 8) |
+                               ((cb * cov + 127) / 255);
+    }
+
+    Gdiplus::Bitmap layer(w, h, w * 4, PixelFormat32bppPARGB, reinterpret_cast<BYTE*>(px));
+    if (layer.GetLastStatus() != Gdiplus::Ok)
+        return;
+    ApplyEdgeFade(layer, style.fadePx, style.fadeLeft, style.fadeRight);
+    const auto interpolation = g.GetInterpolationMode();
+    g.SetInterpolationMode(Gdiplus::InterpolationModeNearestNeighbor);
+    g.DrawImage(&layer, Gdiplus::Rect(x, top, w, h), 0, 0, w, h, Gdiplus::UnitPixel);
+    g.SetInterpolationMode(interpolation);
 }
 
 enum class Slot
@@ -285,7 +332,6 @@ public:
         m_margin = ScalePx(kCoverSafeMargin96, m_dpi);
         UseLayout(IsSlice(kind) ? ItemKind::MediaPanelTop : kind); // 兩片切片共用上片的版面設定（與寬度計算一致）
         m_showSpectrum = m_cfg.spectrumEnabled && !SpectrumCollapsed(m_cfg, in.spectrum.idle);
-        m_textFont = m_font.Get();
         m_marquee = MakeMarqueeParams(m_cfg, m_dpi);
         m_visible = RECT{ 0, 0, info.rect.right - info.rect.left, info.rect.bottom - info.rect.top };
     }
@@ -301,7 +347,7 @@ public:
     // 這一片在畫布上實際可見的範圍：範圍外的元素不畫
     void SetVisible(const RECT& visible) { m_visible = visible; }
 
-    float LineHeight() const { return m_font.LineHeight(m_g); }
+    float LineHeight() const { return static_cast<float>(m_font.LineHeight()); }
     RenderResult& Result() { return m_result; }
 
     // ---- 各種內容 ----
@@ -387,7 +433,7 @@ public:
                     int row2Top, int row2H)
     {
         const int row_size = (std::max)(1, (std::min)(row1H, row2H)); // 一般列高：圖示大小與字型縮放以此為準
-        m_textFont = m_font.FitTo(m_g, static_cast<float>(row_size));
+        m_font.FitTo(row_size);
 
         const int content_w = canvasW - 2 * m_pad;
         int side = (coverPos != DoubleCoverPosition::None && m_cfg.coverEnabled) ? CoverSidePx(canvasH, m_dpi) : 0;
@@ -552,39 +598,34 @@ private:
     {
         if (w < 1 || h < 1)
             return;
-        const Gdiplus::Font* font = m_textFont;
-        const Gdiplus::RectF rect(static_cast<float>(x), static_cast<float>(top), static_cast<float>(w),
-                                  static_cast<float>(h));
-        Gdiplus::SolidBrush brush(ToColor(m_info.textColor));
-
         MarqueeState* st = m_in.marquees != nullptr ? &m_in.marquees->At(m_info.target, m_owner, marqueeRow) : nullptr;
         float text_w = 0.0f;
         if (st != nullptr)
         {
             st->Update(text, m_info.frameTimeMs, m_info.frame);
-            if (!st->measured || st->fontSize != font->GetSize())
+            if (!st->measured || st->fontSize != m_font.SizeKey())
             {
-                st->textWidth = MeasureTextWidth(m_g, text, font);
-                st->fontSize = font->GetSize();
+                st->textWidth = static_cast<float>(m_font.Measure(text));
+                st->fontSize = m_font.SizeKey();
                 st->measured = true;
             }
             text_w = st->textWidth;
         }
         else
         {
-            text_w = MeasureTextWidth(m_g, text, font);
+            text_w = static_cast<float>(m_font.Measure(text));
         }
 
-        if (text_w <= rect.Width + 0.5f)
+        if (text_w <= static_cast<float>(w))
         {
             if (st != nullptr)
                 st->overflow = false;
-            DrawTextAt(m_g, text, rect.X, rect, font, brush);
+            DrawGdiText(m_g, m_font, text, m_info.textColor, x, top, w, h, { 0 }, {});
             return;
         }
         if (st == nullptr)
         {
-            DrawTextEllipsis(m_g, text, rect, font, brush);
+            DrawGdiText(m_g, m_font, text, m_info.textColor, x, top, w, h, { 0 }, { .ellipsis = true });
             return;
         }
 
@@ -594,39 +635,19 @@ private:
             st->startMs = m_info.frameTimeMs;
         }
         m_result.scrolling = true;
-        const double offset_d = MarqueeOffset(m_info.frameTimeMs - st->startMs, text_w, rect.Width, m_marquee);
-        const float offset = static_cast<float>(std::floor(offset_d)); // 整數像素：避免字形在格線間抖動
-        const float second = text_w + static_cast<float>(m_marquee.gapPx);
-
-        if (!m_cfg.marqueeFadeEdges)
+        const double offset_d =
+            MarqueeOffset(m_info.frameTimeMs - st->startMs, text_w, static_cast<double>(w), m_marquee);
+        const int offset = static_cast<int>(std::floor(offset_d)); // 整數像素：避免字形在格線間抖動
+        const int second = static_cast<int>(text_w) + static_cast<int>(std::lround(m_marquee.gapPx));
+        TextRunStyle style;
+        if (m_cfg.marqueeFadeEdges)
         {
-            const Gdiplus::GraphicsState state = m_g.Save();
-            m_g.IntersectClip(rect);
-            DrawTextAt(m_g, text, rect.X - offset, rect, font, brush);
-            DrawTextAt(m_g, text, rect.X - offset + second, rect, font, brush);
-            m_g.Restore(state);
-            return;
+            // 停在起點時左邊是文字開頭，不淡出
+            style.fadePx = ScalePx(kMarqueeFade96, m_dpi);
+            style.fadeLeft = offset > 0;
+            style.fadeRight = true;
         }
-
-        // 淡出遮罩：先畫到透明圖層、縮小兩端的預乘像素，再疊到畫布上
-        Gdiplus::Bitmap layer(w, h, PixelFormat32bppPARGB);
-        if (layer.GetLastStatus() != Gdiplus::Ok)
-            return;
-        {
-            Gdiplus::Graphics lg(&layer);
-            lg.Clear(Gdiplus::Color(0, 0, 0, 0));
-            lg.SetTextRenderingHint(m_g.GetTextRenderingHint());
-            lg.SetPixelOffsetMode(m_g.GetPixelOffsetMode());
-            const Gdiplus::RectF local(0.0f, 0.0f, static_cast<float>(w), static_cast<float>(h));
-            DrawTextAt(lg, text, -offset, local, font, brush);
-            DrawTextAt(lg, text, -offset + second, local, font, brush);
-        }
-        // 停在起點時左邊是文字開頭，不淡出
-        ApplyEdgeFade(layer, ScalePx(kMarqueeFade96, m_dpi), offset > 0.0f, true);
-        const auto interpolation = m_g.GetInterpolationMode();
-        m_g.SetInterpolationMode(Gdiplus::InterpolationModeNearestNeighbor);
-        m_g.DrawImage(&layer, Gdiplus::Rect(x, top, w, h), 0, 0, w, h, Gdiplus::UnitPixel);
-        m_g.SetInterpolationMode(interpolation);
+        DrawGdiText(m_g, m_font, text, m_info.textColor, x, top, w, h, { -offset, -offset + second }, style);
     }
 
     bool Intersects(int x, int y, int w, int h) const
@@ -642,7 +663,6 @@ private:
     const Config& m_cfg;
     int m_dpi;
     ItemFont m_font;
-    const Gdiplus::Font* m_textFont{};
     ItemKind m_owner;
     RECT m_visible{};
     int m_margin{};

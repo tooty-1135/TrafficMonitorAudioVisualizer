@@ -105,7 +105,9 @@ MyPlayer.exe=我的播放器
 
 ## 皮膚
 
-在皮膚的 `skin.xml` 中，用 `<plugin_map>` 把自訂的節點名稱對應到上面的項目 ID，再到 `<layout>` 中擺放。
+`skins\` 資料夾有兩套示範皮膚，`AudioVisualizer-深色` 用 BMP 背景，`AudioVisualizer-半透明` 用 PNG 背景。把整個皮膚資料夾複製到 TrafficMonitor 的 `skins\` 資料夾並重新啟動，再從主視窗右鍵 →「更換皮膚」選擇。皮膚由 `skins\make_skins.py` 產生，可以改尺寸後重新產生。
+
+自己寫皮膚時，在 `skin.xml` 中用 `<plugin_map>` 把自訂的節點名稱對應到上面的項目 ID，再到 `<layout>` 中擺放。
 
 下面是完整範例：一個 220 x 48 的精簡版面，和一個 220 x 72 的詳細版面。兩個版面都放了雙行面板，詳細版面另外在下方放了音訊頻譜。
 
@@ -201,6 +203,7 @@ CMake 選項：
 | `include/PluginInterface.h` | TrafficMonitor 官方插件介面（API 8），未修改 |
 | `src/` | 插件原始碼。與宿主無關的部分編成 `AudioVisualizerCore` 靜態程式庫，給 DLL 和測試共用 |
 | `tests/` | 單元測試 |
+| `skins/` | 主視窗示範皮膚和它的產生器 |
 | `prototype/` | 宿主行為探測原型和切片測試皮膚產生器 |
 | `docs/host-behavior.md` | TrafficMonitor 1.86 的宿主行為實測紀錄 |
 | `third_party/kissfft/` | KissFFT 131.1.0 |

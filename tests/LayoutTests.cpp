@@ -310,6 +310,30 @@ TEST_CASE("Layout: double-line MediaInfo centers line 1 when line 2 is empty")
     CHECK(std::abs(one.MeanChangedY() - 20.0) < 4.0); // 只有第一行：垂直置中
 }
 
+TEST_CASE("Layout: text is drawn with GDI coverage in the text color")
+{
+    Config cfg;
+    cfg.statusIconEnabled = false;
+    const SpectrumView spectrum;
+    CoverCache covers;
+    MediaView media = SampleMedia();
+    media.single = L"HIIL"; // 只有直筆畫：灰階抗鋸齒下筆畫中心是完全覆蓋
+    const Painted p = Paint(ItemKind::MediaInfo, 200, 20,
+                            RenderInputs{ .cfg = cfg, .spectrum = spectrum, .media = media, .covers = covers });
+    int solid = 0;
+    int partial = 0;
+    for (uint32_t px : p.px)
+    {
+        if (px == 0xFFFFFFFF)
+            ++solid;
+        else if (px != kBackground)
+            ++partial;
+        CHECK((px >> 24) == 0xFF); // 不透明背景上合成後仍不透明
+    }
+    CHECK(solid >= 20);       // 筆畫是實心的文字顏色，不是偏淡的灰
+    CHECK(partial < solid);   // 邊緣只有少量半透明像素
+}
+
 TEST_CASE("Layout: long text scrolls only with marquee state")
 {
     Config cfg;
