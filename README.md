@@ -1,0 +1,211 @@
+# TrafficMonitor Audio Visualizer
+
+[TrafficMonitor](https://github.com/zhongyang219/TrafficMonitor) 的插件。在主視窗和工作列顯示目前播放的曲目資訊、專輯封面和系統音訊的即時頻譜。
+
+- **媒體資訊**：從 Windows 系統媒體控制（GSMTC）取得曲目、演出者、專輯、來源 App、播放狀態和封面。適用 Spotify、瀏覽器、Apple Music、foobar2000 等會向系統回報的播放軟體。
+- **音訊頻譜**：以 WASAPI Loopback 擷取預設輸出裝置的聲音，做 FFT 後畫成頻譜長條。
+- **雙行顯示**：工作列和主視窗都可以顯示上下兩行，例如第一行顯示歌名、第二行顯示頻譜。
+- 文字太長時以跑馬燈捲動，並可用模板自訂顯示格式。
+- 介面有繁體中文和英文兩種語言。
+
+## 系統需求
+
+- Windows 10 1809 以上。
+- TrafficMonitor 1.86 以上，含 Lite 版。
+- 64 位元的 TrafficMonitor 用 x64 DLL，32 位元的用 x86 DLL。
+
+## 安裝
+
+1. 把 `AudioVisualizer.dll` 放進 `TrafficMonitor.exe` 所在資料夾的 `plugins\` 子資料夾。資料夾不存在就自己建立。
+2. 重新啟動 TrafficMonitor。
+3. 啟用顯示項目：
+   - **工作列**：右鍵工作列上的 TrafficMonitor →「任務欄設定」→「顯示項目」，勾選要用的項目。
+   - **主視窗**：要使用支援本插件的皮膚（見下方的「皮膚」）。
+
+設定檔是 `plugins\AudioVisualizer.ini`，第一次執行時會自動建立。
+
+### 顯示項目
+
+| 項目 ID | 中文名稱 | 內容 |
+| :--- | :--- | :--- |
+| `MediaPanel` | 媒體面板 | 封面、狀態圖示、文字、頻譜組合在一起。高度足夠時自動改成雙行 |
+| `MediaInfo` | 媒體資訊 | 只有文字 |
+| `MediaCover` | 專輯封面 | 只有封面 |
+| `AudioSpectrum` | 音訊頻譜 | 只有頻譜 |
+| `MediaPanelTop` | 雙行面板・上片 | 雙行面板的上半部，要和下片一起用 |
+| `MediaPanelBottom` | 雙行面板・下片 | 雙行面板的下半部 |
+
+項目 ID 用在皮膚的 `plugin_map` 中，之後的版本不會更改。
+
+## 設定
+
+有三種方式可以開啟設定視窗，開的都是同一個視窗。視窗已經開著時，再開一次只會把它帶到前景。
+
+1. **插件管理**：右鍵主視窗 →「其他功能」→「插件管理」→ 選擇「音訊視覺化」→「選項」。
+2. **右鍵選單**：在本插件的任一項目上按右鍵 →「插件」子選單 →「音訊視覺化設定…」。在其他項目上按右鍵時不會出現這個命令。
+3. **雙擊**：在本插件的任一項目上雙擊。可以在設定的「一般」分頁關閉這個行為。
+
+設定視窗的分頁：
+
+- **一般**：雙擊開啟設定、重繪幀率（15／30／60 FPS）、介面語言、自訂文字顏色。下方顯示版本、設定檔路徑和診斷資訊。
+- **媒體資訊**：顯示模板、無媒體時的提示文字、文字最大寬度、跑馬燈、封面和狀態圖示。
+- **版面**：每個項目的版面模式和內距，媒體面板的元素順序，雙行版面的內容，切片的配對狀態。
+- **頻譜**：長條數量和外觀、增益、底噪、反應速度、峰值點、色彩。
+- **閒置行為**：什麼情況算閒置（靜音或沒有播放中的媒體），以及閒置時頻譜要怎麼顯示。
+
+按「套用」後立刻生效，不需要重新啟動 TrafficMonitor。
+
+### 顯示模板
+
+| 語法 | 意義 |
+| :--- | :--- |
+| `{title}` | 插入欄位。可用的欄位：`{title}` `{artist}` `{album}` `{album_artist}` `{subtitle}` `{track}` `{total_tracks}` `{genres}` `{app}` `{status}` |
+| `[ ... ]` | 可選區段：區段裡任何一個欄位是空的，整段就不顯示。可以巢狀 |
+| `\[` `\]` `\{` `\}` `\\` | 顯示字面上的符號 |
+
+範例：
+
+| 模板 | 結果 | 沒有演出者和專輯時 |
+| :--- | :--- | :--- |
+| `{title}[ - {artist}]` | `Song - Singer` | `Song` |
+| `[\[{app}\] ][{artist} - ]{title}[ ({album})]` | `[Spotify] Singer - Song (Album)` | `[Spotify] Song` |
+
+設定視窗中每個模板旁邊都有「插入」選單，下方會用目前播放的曲目即時預覽。
+
+`{app}` 會把來源程式的識別碼換成可讀的名稱。內建對照表找不到時，可以在 `AudioVisualizer.ini` 的 `[AppNames]` 區段自行加入，格式是 `識別碼的一部分=顯示名稱`：
+
+```ini
+[AppNames]
+MyPlayer.exe=我的播放器
+```
+
+## 雙行顯示
+
+### 工作列
+
+**方法一：切片（1.86 可用，建議）**
+
+到「任務欄設定」→「顯示項目」，同時勾選「雙行面板・上片」和「雙行面板・下片」，再調整順序，讓**上片排在上行、下片緊接在它後面**。工作列會把相鄰的兩個項目排進同一欄，兩片就會拼成一個雙行面板。
+
+- 工作列是兩兩一欄，依序先上後下排列。所以上片前面的項目數必須是偶數，上片才會落在上行。
+- 設定視窗「版面」分頁下方會顯示工作列目前的配對狀態，例如「已配對（間隙 1 px）」，或是沒有配對的原因。
+- 沒有配對時，兩片會各自顯示單行內容，不會出錯。
+- 工作列設成水平排列時，每個項目都是全高，切片不會配對。這種情況請直接用「媒體面板」。
+
+**方法二：媒體面板獨佔兩行**
+
+- **新版 TrafficMonitor（插件 API 8）**：在設定的「版面」分頁選「媒體面板」，勾選「工作列雙行獨佔」。媒體面板會獨佔一欄、跨兩行，最多 1 秒內生效。
+- **1.86**：沒有這個選項，設定視窗中會顯示為停用。可以把媒體面板排在**最後一個**，並讓項目總數為**奇數**，最後一個項目就會跨兩行。
+
+### 主視窗
+
+主視窗的項目位置由皮膚決定，所以要用支援本插件的皮膚。在皮膚中把兩片**上下對齊**擺放：x 和寬度相同，下片緊接在上片下方。兩片中間的間隙不能超過一個項目的高度。
+
+雙行的內容在設定的「版面」分頁設定，例如封面位置，以及第一行、第二行各要顯示什麼。工作列和主視窗用的是同一份設定。
+
+## 皮膚
+
+在皮膚的 `skin.xml` 中，用 `<plugin_map>` 把自訂的節點名稱對應到上面的項目 ID，再到 `<layout>` 中擺放。
+
+下面是完整範例：一個 220 x 48 的精簡版面，和一個 220 x 72 的詳細版面。兩個版面都放了雙行面板，詳細版面另外在下方放了音訊頻譜。
+
+```xml
+<root>
+	<skin>
+		<text_color>16777215</text_color>
+		<specify_each_item_color>0</specify_each_item_color>
+		<skin_author>Your Name</skin_author>
+		<font name="Microsoft JhengHei UI" size="9" style="0"/>
+	</skin>
+	<!-- plugin_map 必須寫在 layout 之前 -->
+	<plugin_map>
+		<av_panel>MediaPanel</av_panel>
+		<av_info>MediaInfo</av_info>
+		<av_cover>MediaCover</av_cover>
+		<av_spectrum>AudioSpectrum</av_spectrum>
+		<av_top>MediaPanelTop</av_top>
+		<av_bottom>MediaPanelBottom</av_bottom>
+	</plugin_map>
+	<layout text_height="20" no_label="0">
+		<!-- 勾選「顯示更多資訊」時使用 -->
+		<layout_l width="220" height="72">
+			<av_top x="4" y="4" width="212" align="0" show="1"/>
+			<av_bottom x="4" y="24" width="212" align="0" show="1"/>
+			<av_spectrum x="4" y="48" width="212" align="0" show="1"/>
+		</layout_l>
+		<!-- 未勾選「顯示更多資訊」時使用 -->
+		<layout_s width="220" height="48">
+			<av_top x="4" y="4" width="212" align="0" show="1"/>
+			<av_bottom x="4" y="24" width="212" align="0" show="1"/>
+		</layout_s>
+	</layout>
+	<preview width="230" height="128">
+		<l x="0" y="0"/>
+		<s x="0" y="80"/>
+	</preview>
+</root>
+```
+
+注意事項：
+
+- **`<plugin_map>` 必須寫在 `<layout>` 之前。** 寫在後面時，插件項目不會出現，也不會有任何錯誤訊息。
+- 皮膚中沒有寫到的項目不會顯示。上例沒有用到 `av_panel`、`av_info`、`av_cover`，所以它們不會出現。
+- 主視窗右鍵選單的「顯示更多資訊」勾選時使用 `layout_l`，沒勾選時使用 `layout_s`。**兩個版面都要擺放切片**，否則切換時雙行會退回單行。
+- 兩片之間建議不留間隙（下片的 y = 上片的 y + `text_height`）。有間隙時，設定的「版面」分頁可以選擇「保留間隙」或「跳過間隙」。
+- 新增皮膚資料夾後，要重新啟動 TrafficMonitor，新皮膚才會出現在「更換皮膚」清單中。
+- 「更換皮膚」對話框的預覽只會畫出單行的靜態內容，這是正常的。
+
+## TrafficMonitor 版本差異
+
+| | 1.86 | 新版（插件 API 8） |
+| :--- | :--- | :--- |
+| 所有顯示項目、切片雙行、設定視窗 | 可用 | 可用 |
+| 工作列雙行獨佔 | 不支援（設定中顯示為停用） | 可用 |
+| 找到主視窗和工作列視窗的方式 | 依視窗標題搜尋 | 由宿主直接提供 |
+
+插件會在啟動時自動偵測宿主版本，不需要另外設定。
+
+## 建置
+
+需求：
+
+- Visual Studio 2022 以上的 MSVC，或 VS Build Tools（含「使用 C++ 的桌面開發」）。
+- Windows SDK 10.0.19041 以上，需要包含 C++/WinRT 標頭。
+- CMake 3.20 以上、Ninja。VS 內建的 CMake 和 Ninja 就可以用。
+
+在 **x64 Native Tools Command Prompt** 中執行：
+
+```bat
+cmake -S . -B build\x64 -G Ninja -DCMAKE_BUILD_TYPE=Release
+cmake --build build\x64
+ctest --test-dir build\x64 --output-on-failure
+```
+
+32 位元版改用 **x86 Native Tools Command Prompt**，並把 `build\x64` 換成 `build\x86`。
+
+產出：
+
+- 插件：`build\x64\bin\AudioVisualizer.dll`（或 `build\x86\bin\…`）。C++ Runtime 是靜態連結，不需要另外安裝 VC++ 可轉散發套件。
+- 單元測試：`build\x64\bin\AudioVisualizerTests.exe`。
+- 宿主行為探測原型：`build\x64\prototype\AudioVisualizerProbe.dll`，開發用，不需要安裝。
+
+CMake 選項：
+
+- `-DAV_BUILD_TESTS=OFF`：不建置單元測試。
+- `-DAV_BUILD_PROTOTYPE=OFF`：不建置探測原型。
+
+## 專案結構
+
+| 路徑 | 內容 |
+| :--- | :--- |
+| `include/PluginInterface.h` | TrafficMonitor 官方插件介面（API 8），未修改 |
+| `src/` | 插件原始碼。與宿主無關的部分編成 `AudioVisualizerCore` 靜態程式庫，給 DLL 和測試共用 |
+| `tests/` | 單元測試 |
+| `prototype/` | 宿主行為探測原型和切片測試皮膚產生器 |
+| `docs/host-behavior.md` | TrafficMonitor 1.86 的宿主行為實測紀錄 |
+| `third_party/kissfft/` | KissFFT 131.1.0 |
+| `TrafficMonitor Audio Visualizer 插件開發規格.md` | 開發規格 |
+
+## 授權
+
+第三方元件：[KissFFT](https://github.com/mborgerding/kissfft)（BSD-3-Clause），授權條款見 `third_party/kissfft/COPYING` 與 `third_party/kissfft/LICENSES/`。

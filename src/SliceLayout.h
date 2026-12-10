@@ -6,6 +6,8 @@
 #include "DrawContext.h"
 #include "ItemKind.h"
 
+#include <optional>
+
 namespace av
 {
 // 配對狀態（設定視窗「版面」分頁與診斷資訊顯示，4.6.5）
@@ -45,5 +47,10 @@ struct SliceCanvas
 
 // 已配對時，計算 kind（上片或下片）的畫布幾何
 SliceCanvas MakeSliceCanvas(ItemKind kind, const RECT& top, const RECT& bottom, int gap, SliceGapMode mode);
+
+// 繪製一個項目時是否改畫切片畫布（4.5、4.6.3）：只有切片、非皮膚預覽且已配對時才有值。
+// top / bottom：該繪圖情境中兩片最近一次的記錄；currentFrame：正在繪製的這一片所在的幀。
+std::optional<SliceCanvas> ResolveSliceCanvas(ItemKind kind, DrawTarget target, const ItemDrawRecord& top,
+                                              const ItemDrawRecord& bottom, long long currentFrame, SliceGapMode mode);
 
 } // namespace av

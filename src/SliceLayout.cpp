@@ -48,4 +48,15 @@ SliceCanvas MakeSliceCanvas(ItemKind kind, const RECT& top, const RECT& bottom, 
     return c;
 }
 
+std::optional<SliceCanvas> ResolveSliceCanvas(ItemKind kind, DrawTarget target, const ItemDrawRecord& top,
+                                              const ItemDrawRecord& bottom, long long currentFrame, SliceGapMode mode)
+{
+    if (!IsSlice(kind) || target == DrawTarget::SkinPreview)
+        return std::nullopt;
+    const SlicePairing pairing = EvaluateSlicePair(top, bottom, currentFrame);
+    if (!pairing.Paired())
+        return std::nullopt;
+    return MakeSliceCanvas(kind, top.rect, bottom.rect, pairing.gap, mode);
+}
+
 } // namespace av

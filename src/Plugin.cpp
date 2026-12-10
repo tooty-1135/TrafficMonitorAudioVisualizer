@@ -414,15 +414,9 @@ void AudioVisualizerPlugin::DrawItem(VisualizerItem& item, HDC hdc, int x, int y
         return; // 閒置時「完全隱藏」：不繪製（主視窗仍佔用皮膚給的位置）
 
     // 切片：依兩片最近一次的位置判定是否配對（4.6.3）；皮膚預覽一律未配對（4.5）
-    std::optional<SliceCanvas> slice;
-    if (IsSlice(item.Kind()) && info.target != DrawTarget::SkinPreview)
-    {
-        const ItemDrawRecord top = m_draw.LastRecord(info.target, ItemKind::MediaPanelTop);
-        const ItemDrawRecord bottom = m_draw.LastRecord(info.target, ItemKind::MediaPanelBottom);
-        const SlicePairing pairing = EvaluateSlicePair(top, bottom, info.frame);
-        if (pairing.Paired())
-            slice = MakeSliceCanvas(item.Kind(), top.rect, bottom.rect, pairing.gap, cfg->sliceGap);
-    }
+    const std::optional<SliceCanvas> slice =
+        ResolveSliceCanvas(item.Kind(), info.target, m_draw.LastRecord(info.target, ItemKind::MediaPanelTop),
+                           m_draw.LastRecord(info.target, ItemKind::MediaPanelBottom), info.frame, cfg->sliceGap);
 
     PargbCanvas canvas(m_draw.Surface(info.target, item.Kind()), hdc, x, y, w, h);
     if (!canvas.Ok())

@@ -187,6 +187,32 @@ TEST_CASE("SliceLayout: canvas geometry keeps or skips the gap")
     CHECK(c.offsetY == 20);
 }
 
+TEST_CASE("SliceLayout: only paired slices outside the skin preview get a canvas")
+{
+    const ItemDrawRecord top{ RECT{ 10, 0, 210, 20 }, 5 };
+    const ItemDrawRecord bottom{ RECT{ 10, 21, 210, 41 }, 5 };
+    const auto keep = SliceGapMode::Keep;
+    // 主視窗與工作列：兩片都會拿到同一張畫布（下片平移到第二行）
+    for (DrawTarget t : { DrawTarget::MainWindow, DrawTarget::Taskbar })
+    {
+        const auto c_top = ResolveSliceCanvas(ItemKind::MediaPanelTop, t, top, bottom, 5, keep);
+        const auto c_bottom = ResolveSliceCanvas(ItemKind::MediaPanelBottom, t, top, bottom, 5, keep);
+        CHECK(c_top.has_value() && c_bottom.has_value());
+        CHECK(c_top->height == 41 && c_bottom->offsetY == 21);
+    }
+    // 先畫的一片用的是上一幀的矩形：上片在第 6 幀繪製時，下片停在第 5 幀仍配對
+    CHECK(ResolveSliceCanvas(ItemKind::MediaPanelTop, DrawTarget::Taskbar, ItemDrawRecord{ top.rect, 6 }, bottom, 6, keep)
+              .has_value());
+    // 幀號相差 > 1：下片已經不畫了，退回單行
+    CHECK(!ResolveSliceCanvas(ItemKind::MediaPanelTop, DrawTarget::Taskbar, ItemDrawRecord{ top.rect, 7 }, bottom, 7, keep)
+               .has_value());
+    // 皮膚預覽：即使兩片位置正好對齊也不配對
+    CHECK(!ResolveSliceCanvas(ItemKind::MediaPanelTop, DrawTarget::SkinPreview, top, bottom, 5, keep).has_value());
+    CHECK(!ResolveSliceCanvas(ItemKind::MediaPanelBottom, DrawTarget::SkinPreview, top, bottom, 5, keep).has_value());
+    // 不是切片的項目一律沒有畫布
+    CHECK(!ResolveSliceCanvas(ItemKind::MediaPanel, DrawTarget::Taskbar, top, bottom, 5, keep).has_value());
+}
+
 TEST_CASE("Layout: auto mode switches to double line by height")
 {
     CHECK(UseDoubleLine(LayoutMode::Auto, 40, 16.0f, 96));  // 40 ≥ 2 × 16 + 2 × 2
