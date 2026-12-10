@@ -29,8 +29,9 @@ TEST_CASE("Config: save creates UTF-16 LE file with BOM and round-trips")
     c.items[Index(ItemKind::MediaInfo)].mode = LayoutMode::Double;
     c.items[Index(ItemKind::AudioSpectrum)].doubleLineExclusive = true;
     c.items[Index(ItemKind::MediaPanelTop)].padding = 7;
-    c.doubleCover = DoubleCoverPosition::Right;
-    c.doubleLine2 = DoubleLineContent::Line2;
+    c.doubleElements[0].placement = DoublePlacement::Right;
+    c.doubleElements[2].width = 200;
+    c.panelElements[3].width = 80;
     c.sliceGap = SliceGapMode::Skip;
     c.gain = 3.5;
     c.noiseFloorDb = -82.5;
@@ -108,6 +109,103 @@ TEST_CASE("Config: PanelElements order and disabled flags")
     std::wstring path2 = MakeTempDir() + kConfigFileName;
     CHECK(SaveConfig(path2, c));
     CHECK(LoadConfig(path2).panelElements == c.panelElements);
+}
+
+TEST_CASE("Config: PanelElements width overrides")
+{
+    std::wstring path = MakeTempDir() + kConfigFileName;
+    avtest::WriteUtf16(path, L"[Layout]\r\nPanelElements=cover@50,icon,text @ 200,-spectrum@80\r\n");
+    Config c = LoadConfig(path);
+    CHECK(c.panelElements[0] == (PanelElementSlot{ PanelElement::Cover, true, 0 })); // 封面沒有寬度覆寫
+    CHECK(c.panelElements[2] == (PanelElementSlot{ PanelElement::Text, true, 200 }));
+    CHECK(c.panelElements[3] == (PanelElementSlot{ PanelElement::Spectrum, false, 80 }));
+
+    // 寬度超出範圍、單行清單帶位置 → 整個清單不採用
+    for (const wchar_t* bad : { L"cover,icon,text@601,spectrum", L"cover,icon,text@x,spectrum",
+                                L"cover:left,icon,text,spectrum" })
+    {
+        avtest::WriteUtf16(path, std::wstring(L"[Layout]\r\nPanelElements=") + bad + L"\r\n");
+        CHECK(LoadConfig(path).panelElements == Config{}.panelElements);
+    }
+
+    std::wstring path2 = MakeTempDir() + kConfigFileName;
+    CHECK(SaveConfig(path2, c));
+    CHECK(LoadConfig(path2).panelElements == c.panelElements);
+}
+
+TEST_CASE("Config: DoubleElements placement, order and widths")
+{
+    // 預設值 = 封面左側跨兩行、第一行「圖示 + 第一行模板」、第二行「頻譜」
+    const Config d;
+    CHECK(d.doubleElements[0] == (DoubleElementSlot{ DoubleElement::Cover, DoublePlacement::Left }));
+    CHECK(d.doubleElements[1] == (DoubleElementSlot{ DoubleElement::StatusIcon, DoublePlacement::Row1 }));
+    CHECK(d.doubleElements[2] == (DoubleElementSlot{ DoubleElement::Line1, DoublePlacement::Row1 }));
+    CHECK(d.doubleElements[3] == (DoubleElementSlot{ DoubleElement::Spectrum, DoublePlacement::Row2 }));
+    CHECK(d.doubleElements[4] == (DoubleElementSlot{ DoubleElement::Line2, DoublePlacement::Hidden }));
+
+    std::wstring path = MakeTempDir() + kConfigFileName;
+    avtest::WriteUtf16(path, L"[Layout]\r\n"
+                             L"DoubleElements=spectrum:RIGHT@60, line2:row2 , cover:hidden,line1:row1@180,icon:row1\r\n");
+    Config c = LoadConfig(path);
+    CHECK(c.doubleElements[0] == (DoubleElementSlot{ DoubleElement::Spectrum, DoublePlacement::Right, 60 }));
+    CHECK(c.doubleElements[1] == (DoubleElementSlot{ DoubleElement::Line2, DoublePlacement::Row2, 0 }));
+    CHECK(c.doubleElements[2] == (DoubleElementSlot{ DoubleElement::Cover, DoublePlacement::Hidden, 0 }));
+    CHECK(c.doubleElements[3] == (DoubleElementSlot{ DoubleElement::Line1, DoublePlacement::Row1, 180 }));
+    CHECK(c.doubleElements[4] == (DoubleElementSlot{ DoubleElement::StatusIcon, DoublePlacement::Row1, 0 }));
+
+    std::wstring path2 = MakeTempDir() + kConfigFileName;
+    CHECK(SaveConfig(path2, c));
+    CHECK(LoadConfig(path2).doubleElements == c.doubleElements);
+
+    // 缺少元素、重複、未知的位置、缺少位置、停用前綴 → 預設值
+    for (const wchar_t* bad : { L"cover:left,icon:row1,line1:row1,spectrum:row2",
+                                L"cover:left,icon:row1,line1:row1,spectrum:row2,line2:hidden,cover:right",
+                                L"cover:top,icon:row1,line1:row1,spectrum:row2,line2:hidden",
+                                L"cover,icon:row1,line1:row1,spectrum:row2,line2:hidden",
+                                L"-cover:left,icon:row1,line1:row1,spectrum:row2,line2:hidden" })
+    {
+        avtest::WriteUtf16(path, std::wstring(L"[Layout]\r\nDoubleElements=") + bad + L"\r\n");
+        CHECK(LoadConfig(path).doubleElements == d.doubleElements);
+    }
+}
+
+TEST_CASE("Config: legacy two-line keys are converted and removed on save")
+{
+    std::wstring path = MakeTempDir() + kConfigFileName;
+    avtest::WriteUtf16(path, L"[Layout]\r\nDoubleCover=right\r\nDoubleLine1=spectrum\r\nDoubleLine2=icon_line1\r\n");
+    Config c = LoadConfig(path);
+    CHECK(c.doubleElements[0] == (DoubleElementSlot{ DoubleElement::Cover, DoublePlacement::Right }));
+    CHECK(c.doubleElements[1] == (DoubleElementSlot{ DoubleElement::Spectrum, DoublePlacement::Row1 }));
+    CHECK(c.doubleElements[2] == (DoubleElementSlot{ DoubleElement::StatusIcon, DoublePlacement::Row2 }));
+    CHECK(c.doubleElements[3] == (DoubleElementSlot{ DoubleElement::Line1, DoublePlacement::Row2 }));
+    CHECK(c.doubleElements[4] == (DoubleElementSlot{ DoubleElement::Line2, DoublePlacement::Hidden }));
+
+    // 舊版的預設組合 = 新版的預設值
+    avtest::WriteUtf16(path, L"[Layout]\r\nDoubleCover=left\r\nDoubleLine1=icon_line1\r\nDoubleLine2=spectrum\r\n");
+    CHECK(LoadConfig(path).doubleElements == Config{}.doubleElements);
+
+    // 兩行選同一種內容：只保留第一行；只有部分鍵時其餘用舊版預設值
+    avtest::WriteUtf16(path, L"[Layout]\r\nDoubleCover=none\r\nDoubleLine1=line2\r\nDoubleLine2=line2\r\n");
+    c = LoadConfig(path);
+    CHECK(c.doubleElements[0] == (DoubleElementSlot{ DoubleElement::Line2, DoublePlacement::Row1 }));
+    for (int i = 1; i < kDoubleElementCount; ++i)
+        CHECK(c.doubleElements[i].placement == DoublePlacement::Hidden);
+    avtest::WriteUtf16(path, L"[Layout]\r\nDoubleLine2=line2\r\n");
+    c = LoadConfig(path);
+    CHECK(c.doubleElements[0] == (DoubleElementSlot{ DoubleElement::Cover, DoublePlacement::Left }));
+    CHECK(c.doubleElements[3] == (DoubleElementSlot{ DoubleElement::Line2, DoublePlacement::Row2 }));
+    CHECK(c.doubleElements[4] == (DoubleElementSlot{ DoubleElement::Spectrum, DoublePlacement::Hidden }));
+
+    // 新舊並存時以 DoubleElements 為準；存檔後舊鍵被刪除
+    avtest::WriteUtf16(path, L"[Layout]\r\nDoubleCover=right\r\n"
+                             L"DoubleElements=cover:hidden,icon:row1,line1:row1,spectrum:row2,line2:hidden\r\n");
+    c = LoadConfig(path);
+    CHECK(c.doubleElements[0].placement == DoublePlacement::Hidden);
+    CHECK(SaveConfig(path, c));
+    wchar_t buf[64]{};
+    GetPrivateProfileStringW(L"Layout", L"DoubleCover", L"<none>", buf, 64, path.c_str());
+    CHECK(std::wstring(buf) == L"<none>");
+    CHECK(LoadConfig(path).doubleElements == c.doubleElements);
 }
 
 TEST_CASE("Config: [AppNames] section")

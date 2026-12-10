@@ -4,6 +4,7 @@
 #include "Common.h"
 #include "Config.h"
 #include "DialogFields.h"
+#include "MediaTypes.h"
 #include "Strings.h"
 #include "TemplateEngine.h"
 
@@ -24,6 +25,8 @@ struct OptionsDialogHost
     std::function<UiLanguage(const Config&)> resolveLanguage;
     // 目前媒體的欄位值（模板預覽）；沒有媒體工作階段時為 nullopt
     std::function<std::optional<MediaFieldValues>(const Config&, UiLanguage)> mediaFields;
+    // 目前媒體的封面（版面預覽）；沒有封面時為 nullptr
+    std::function<std::shared_ptr<const CoverImage>()> mediaCover;
     // 「一般」分頁的資訊文字（版本、設定檔、診斷）
     std::function<std::wstring(UiLanguage)> infoText;
     // 「版面」分頁的切片配對狀態

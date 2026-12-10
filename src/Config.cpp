@@ -30,13 +30,26 @@ constexpr EnumName<PanelElement> kPanelElementNames[]{ { PanelElement::Cover, L"
                                                         { PanelElement::StatusIcon, L"icon" },
                                                         { PanelElement::Text, L"text" },
                                                         { PanelElement::Spectrum, L"spectrum" } };
-constexpr EnumName<DoubleCoverPosition> kDoubleCoverNames[]{ { DoubleCoverPosition::None, L"none" },
-                                                              { DoubleCoverPosition::Left, L"left" },
-                                                              { DoubleCoverPosition::Right, L"right" } };
-constexpr EnumName<DoubleLineContent> kDoubleLineNames[]{ { DoubleLineContent::IconAndLine1, L"icon_line1" },
-                                                           { DoubleLineContent::Line2, L"line2" },
-                                                           { DoubleLineContent::Spectrum, L"spectrum" },
-                                                           { DoubleLineContent::None, L"none" } };
+constexpr EnumName<DoubleElement> kDoubleElementNames[]{ { DoubleElement::Cover, L"cover" },
+                                                          { DoubleElement::StatusIcon, L"icon" },
+                                                          { DoubleElement::Line1, L"line1" },
+                                                          { DoubleElement::Line2, L"line2" },
+                                                          { DoubleElement::Spectrum, L"spectrum" } };
+constexpr EnumName<DoublePlacement> kDoublePlacementNames[]{ { DoublePlacement::Row1, L"row1" },
+                                                              { DoublePlacement::Row2, L"row2" },
+                                                              { DoublePlacement::Left, L"left" },
+                                                              { DoublePlacement::Right, L"right" },
+                                                              { DoublePlacement::Hidden, L"hidden" } };
+
+// 舊版的雙行版面設定（封面位置 + 兩行各一種內容）：只在設定檔沒有合法的 DoubleElements 時讀取並轉換
+enum class LegacyCover { None, Left, Right };
+enum class LegacyLine { IconAndLine1, Line2, Spectrum, None };
+constexpr EnumName<LegacyCover> kLegacyCoverNames[]{
+    { LegacyCover::None, L"none" }, { LegacyCover::Left, L"left" }, { LegacyCover::Right, L"right" } };
+constexpr EnumName<LegacyLine> kLegacyLineNames[]{ { LegacyLine::IconAndLine1, L"icon_line1" },
+                                                   { LegacyLine::Line2, L"line2" },
+                                                   { LegacyLine::Spectrum, L"spectrum" },
+                                                   { LegacyLine::None, L"none" } };
 constexpr EnumName<SliceGapMode> kSliceGapNames[]{ { SliceGapMode::Keep, L"keep" }, { SliceGapMode::Skip, L"skip" } };
 constexpr EnumName<BandValueMode> kBandValueNames[]{ { BandValueMode::Max, L"max" }, { BandValueMode::Rms, L"rms" } };
 constexpr EnumName<SpectrumColorMode> kColorModeNames[]{ { SpectrumColorMode::Solid, L"solid" },
@@ -63,6 +76,8 @@ const wchar_t* EnumToName(E v, const EnumName<E> (&table)[N])
 template <class E, size_t N>
 std::optional<E> NameToEnum(std::wstring_view s, const EnumName<E> (&table)[N])
 {
+    if (s.empty()) // 空的 string_view 可能沒有緩衝區：_wcsnicmp 不接受 nullptr
+        return std::nullopt;
     for (const auto& e : table)
         if (_wcsnicmp(s.data(), e.name, s.size()) == 0 && e.name[s.size()] == L'\0')
             return e.value;
@@ -239,34 +254,86 @@ private:
     const std::wstring& m_path;
 };
 
-// 「cover,icon,-text,spectrum」：順序即顯示順序，前置 '-' 表示停用；四個元素必須各出現一次
-std::optional<std::array<PanelElementSlot, kPanelElementCount>> ParsePanelElements(std::wstring_view s)
+// 元素清單中的一項：「名稱」後面可接「:位置」（雙行版面）與「@寬度」（文字、頻譜的寬度覆寫）
+struct ElementToken
 {
-    std::array<PanelElementSlot, kPanelElementCount> result{};
-    bool seen[kPanelElementCount]{};
+    std::wstring_view name;
+    std::wstring_view placement; // 沒有 ':' 時為空
+    int width{};                 // 沒有 '@' 時為 0
+    bool disabled{};             // 前置 '-'
+    bool hasPlacement{};
+};
+
+std::optional<ElementToken> ParseElementToken(std::wstring_view token)
+{
+    ElementToken t;
+    token = Trim(token);
+    if (!token.empty() && token.front() == L'-')
+    {
+        t.disabled = true;
+        token = Trim(token.substr(1));
+    }
+    if (const size_t at = token.find(L'@'); at != std::wstring_view::npos)
+    {
+        const std::wstring num(Trim(token.substr(at + 1)));
+        wchar_t* end = nullptr;
+        errno = 0;
+        const long n = wcstol(num.c_str(), &end, 10);
+        if (num.empty() || errno != 0 || *end != L'\0' || n < limits::kElementWidth.lo || n > limits::kElementWidth.hi)
+            return std::nullopt;
+        t.width = static_cast<int>(n);
+        token = Trim(token.substr(0, at));
+    }
+    if (const size_t colon = token.find(L':'); colon != std::wstring_view::npos)
+    {
+        t.hasPlacement = true;
+        t.placement = Trim(token.substr(colon + 1));
+        token = Trim(token.substr(0, colon));
+    }
+    t.name = token;
+    return t;
+}
+
+// 以 ',' 分隔的元素清單，每個元素必須恰好出現一次；任何一項不合法就整個不採用
+template <class Slot, size_t N, class Fn>
+std::optional<std::array<Slot, N>> ParseElementList(std::wstring_view s, Fn&& parseOne)
+{
+    std::array<Slot, N> result{};
+    bool seen[N]{};
     size_t count = 0;
     while (true)
     {
-        size_t comma = s.find(L',');
-        std::wstring_view token = Trim(s.substr(0, comma));
-        bool enabled = true;
-        if (!token.empty() && token.front() == L'-')
-        {
-            enabled = false;
-            token = Trim(token.substr(1));
-        }
-        auto e = NameToEnum(token, kPanelElementNames);
-        if (!e || count >= kPanelElementCount || seen[static_cast<int>(*e)])
+        const size_t comma = s.find(L',');
+        const auto token = ParseElementToken(s.substr(0, comma));
+        if (!token)
             return std::nullopt;
-        seen[static_cast<int>(*e)] = true;
-        result[count++] = { *e, enabled };
+        const std::optional<Slot> slot = parseOne(*token);
+        if (!slot || count >= N || seen[static_cast<int>(slot->element)])
+            return std::nullopt;
+        seen[static_cast<int>(slot->element)] = true;
+        result[count++] = *slot;
         if (comma == std::wstring_view::npos)
             break;
         s = s.substr(comma + 1);
     }
-    if (count != kPanelElementCount)
+    if (count != N)
         return std::nullopt;
     return result;
+}
+
+// 「cover,icon,-text@200,spectrum@80」：順序即顯示順序，前置 '-' 表示停用，'@' 後為寬度覆寫（只有文字、頻譜）；
+// 四個元素必須各出現一次
+std::optional<std::array<PanelElementSlot, kPanelElementCount>> ParsePanelElements(std::wstring_view s)
+{
+    return ParseElementList<PanelElementSlot, kPanelElementCount>(
+        s,
+        [](const ElementToken& t) -> std::optional<PanelElementSlot>
+        {
+            auto e = NameToEnum(t.name, kPanelElementNames);
+            if (!e || t.hasPlacement)
+                return std::nullopt;
+            return PanelElementSlot{ *e, !t.disabled, HasWidthOverride(*e) ? t.width : 0 };
+        });
 }
 
 std::wstring FormatPanelElements(const std::array<PanelElementSlot, kPanelElementCount>& slots)
@@ -279,8 +346,82 @@ std::wstring FormatPanelElements(const std::array<PanelElementSlot, kPanelElemen
         if (!slot.enabled)
             s += L'-';
         s += EnumToName(slot.element, kPanelElementNames);
+        if (slot.width > 0 && HasWidthOverride(slot.element))
+            s += std::format(L"@{}", slot.width);
     }
     return s;
+}
+
+// 「cover:left,icon:row1,line1:row1@200,spectrum:row2,line2:hidden」：位置相同的元素依清單順序由左到右；
+// 五個元素必須各出現一次
+std::optional<std::array<DoubleElementSlot, kDoubleElementCount>> ParseDoubleElements(std::wstring_view s)
+{
+    return ParseElementList<DoubleElementSlot, kDoubleElementCount>(
+        s,
+        [](const ElementToken& t) -> std::optional<DoubleElementSlot>
+        {
+            auto e = NameToEnum(t.name, kDoubleElementNames);
+            auto p = NameToEnum(t.placement, kDoublePlacementNames);
+            if (!e || !p || t.disabled)
+                return std::nullopt;
+            return DoubleElementSlot{ *e, *p, HasWidthOverride(*e) ? t.width : 0 };
+        });
+}
+
+std::wstring FormatDoubleElements(const std::array<DoubleElementSlot, kDoubleElementCount>& slots)
+{
+    std::wstring s;
+    for (const auto& slot : slots)
+    {
+        if (!s.empty())
+            s += L',';
+        s += EnumToName(slot.element, kDoubleElementNames);
+        s += L':';
+        s += EnumToName(slot.placement, kDoublePlacementNames);
+        if (slot.width > 0 && HasWidthOverride(slot.element))
+            s += std::format(L"@{}", slot.width);
+    }
+    return s;
+}
+
+// 舊版設定 → 元素清單。同一種內容出現在兩行時只保留第一行（新版每個元素只有一個位置）。
+std::array<DoubleElementSlot, kDoubleElementCount> ConvertLegacyDouble(LegacyCover cover, LegacyLine line1,
+                                                                       LegacyLine line2)
+{
+    std::array<DoubleElementSlot, kDoubleElementCount> result{};
+    size_t count = 0;
+    bool used[kDoubleElementCount]{};
+    auto add = [&](DoubleElement e, DoublePlacement p)
+    {
+        if (used[static_cast<int>(e)])
+            return;
+        used[static_cast<int>(e)] = true;
+        result[count++] = { e, p };
+    };
+    if (cover != LegacyCover::None)
+        add(DoubleElement::Cover, cover == LegacyCover::Left ? DoublePlacement::Left : DoublePlacement::Right);
+    auto add_line = [&](LegacyLine line, DoublePlacement row)
+    {
+        switch (line)
+        {
+        case LegacyLine::IconAndLine1:
+            if (used[static_cast<int>(DoubleElement::Line1)])
+                return;
+            add(DoubleElement::StatusIcon, row);
+            add(DoubleElement::Line1, row);
+            break;
+        case LegacyLine::Line2: add(DoubleElement::Line2, row); break;
+        case LegacyLine::Spectrum: add(DoubleElement::Spectrum, row); break;
+        case LegacyLine::None:
+        default: break;
+        }
+    };
+    add_line(line1, DoublePlacement::Row1);
+    add_line(line2, DoublePlacement::Row2);
+    for (DoubleElement e : { DoubleElement::Cover, DoubleElement::StatusIcon, DoubleElement::Line1,
+                             DoubleElement::Spectrum, DoubleElement::Line2 })
+        add(e, DoublePlacement::Hidden);
+    return result;
 }
 
 // ---------------------------------------------------------------------------
@@ -422,6 +563,12 @@ public:
         if (!WritePrivateProfileStringW(sec, key, value.c_str(), m_path.c_str()))
             m_ok = false;
     }
+    void Delete(const wchar_t* sec, const wchar_t* key)
+    {
+        // 鍵不存在時也回傳成功
+        if (!WritePrivateProfileStringW(sec, key, nullptr, m_path.c_str()))
+            m_ok = false;
+    }
     void Bool(const wchar_t* sec, const wchar_t* key, bool v) { Raw(sec, key, v ? L"1" : L"0"); }
     void Int(const wchar_t* sec, const wchar_t* key, int v) { Raw(sec, key, std::to_wstring(v)); }
     void Double(const wchar_t* sec, const wchar_t* key, double v) { Raw(sec, key, std::format(L"{}", v)); }
@@ -550,9 +697,25 @@ Config LoadConfig(const std::wstring& path)
     if (auto v = r.Raw(kSecLayout, L"PanelElements"))
         if (auto slots = ParsePanelElements(*v))
             c.panelElements = *slots;
-    r.Enum(kSecLayout, L"DoubleCover", c.doubleCover, kDoubleCoverNames);
-    r.Enum(kSecLayout, L"DoubleLine1", c.doubleLine1, kDoubleLineNames);
-    r.Enum(kSecLayout, L"DoubleLine2", c.doubleLine2, kDoubleLineNames);
+    {
+        std::optional<std::array<DoubleElementSlot, kDoubleElementCount>> slots;
+        if (auto v = r.Raw(kSecLayout, L"DoubleElements"))
+            slots = ParseDoubleElements(*v);
+        if (!slots && (r.Raw(kSecLayout, L"DoubleCover") || r.Raw(kSecLayout, L"DoubleLine1") ||
+                       r.Raw(kSecLayout, L"DoubleLine2")))
+        {
+            // 舊版設定檔：缺少或不合法的鍵使用舊版的預設值
+            LegacyCover cover = LegacyCover::Left;
+            LegacyLine line1 = LegacyLine::IconAndLine1;
+            LegacyLine line2 = LegacyLine::Spectrum;
+            r.Enum(kSecLayout, L"DoubleCover", cover, kLegacyCoverNames);
+            r.Enum(kSecLayout, L"DoubleLine1", line1, kLegacyLineNames);
+            r.Enum(kSecLayout, L"DoubleLine2", line2, kLegacyLineNames);
+            slots = ConvertLegacyDouble(cover, line1, line2);
+        }
+        if (slots)
+            c.doubleElements = *slots;
+    }
     r.Enum(kSecLayout, L"SliceGap", c.sliceGap, kSliceGapNames);
     for (int i = 0; i < kItemCount; ++i)
     {
@@ -636,9 +799,11 @@ bool SaveConfig(const std::wstring& path, const Config& c)
     w.Enum(kSecMedia, L"StatusIconColor", c.statusIconColor, kIconColorNames);
 
     w.Raw(kSecLayout, L"PanelElements", FormatPanelElements(c.panelElements));
-    w.Enum(kSecLayout, L"DoubleCover", c.doubleCover, kDoubleCoverNames);
-    w.Enum(kSecLayout, L"DoubleLine1", c.doubleLine1, kDoubleLineNames);
-    w.Enum(kSecLayout, L"DoubleLine2", c.doubleLine2, kDoubleLineNames);
+    w.Raw(kSecLayout, L"DoubleElements", FormatDoubleElements(c.doubleElements));
+    // 舊版的雙行版面鍵已由 DoubleElements 取代：刪除，避免兩者不一致
+    w.Delete(kSecLayout, L"DoubleCover");
+    w.Delete(kSecLayout, L"DoubleLine1");
+    w.Delete(kSecLayout, L"DoubleLine2");
     w.Enum(kSecLayout, L"SliceGap", c.sliceGap, kSliceGapNames);
     for (int i = 0; i < kItemCount; ++i)
     {

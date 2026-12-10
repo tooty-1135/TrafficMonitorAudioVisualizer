@@ -309,7 +309,9 @@ struct Element
 {
     Slot slot{};
     const std::wstring* text{};
-    int width{};
+    int width{};      // 版面分配的結果
+    int pref{};       // 文字：保留寬度（多段文字依此比例分配）；頻譜：寬度上限
+    int marqueeRow{}; // 文字：跑馬燈狀態的索引（第一行模板 0、第二行模板 1）
 };
 using Row = std::vector<Element>;
 
@@ -351,6 +353,15 @@ public:
     RenderResult& Result() { return m_result; }
 
     // ---- 各種內容 ----
+    Element TextElement(const std::wstring& text, int widthOverride, int marqueeRow) const
+    {
+        return { Slot::Text, &text, 0, TextWidthPx(m_cfg, m_dpi, widthOverride), marqueeRow };
+    }
+    Element SpectrumElement(int widthOverride) const
+    {
+        return { Slot::Spectrum, nullptr, 0, SpectrumWidthPx(m_cfg, m_dpi, widthOverride) };
+    }
+
     Row PanelSingleRow() const
     {
         Row row;
@@ -370,32 +381,32 @@ public:
                 break;
             case PanelElement::Text:
                 if (m_cfg.textEnabled)
-                    row.push_back({ Slot::Text, &m_in.media.single });
+                    row.push_back(TextElement(m_in.media.single, slot.width, 0));
                 break;
             case PanelElement::Spectrum:
                 if (m_showSpectrum)
-                    row.push_back({ Slot::Spectrum });
+                    row.push_back(SpectrumElement(slot.width));
                 break;
             }
         }
         return row;
     }
 
-    Row IconAndText(const std::wstring& text) const
+    Row IconAndText(const std::wstring& text, int marqueeRow) const
     {
         Row row;
         if (m_cfg.statusIconEnabled)
             row.push_back({ Slot::Icon });
         if (m_cfg.textEnabled)
-            row.push_back({ Slot::Text, &text });
+            row.push_back(TextElement(text, 0, marqueeRow));
         return row;
     }
 
-    Row TextOnly(const std::wstring& text) const
+    Row TextOnly(const std::wstring& text, int marqueeRow) const
     {
         Row row;
         if (m_cfg.textEnabled)
-            row.push_back({ Slot::Text, &text });
+            row.push_back(TextElement(text, 0, marqueeRow));
         return row;
     }
 
@@ -403,21 +414,43 @@ public:
     {
         Row row;
         if (m_showSpectrum)
-            row.push_back({ Slot::Spectrum });
+            row.push_back(SpectrumElement(0));
         return row;
     }
 
-    // 「雙行版面」某一行的內容（4.4）
-    Row LineRow(DoubleLineContent c) const
+    // 「雙行版面」中放在 placement 的元素，依清單順序（4.4）
+    Row DoubleRow(DoublePlacement placement) const
     {
-        switch (c)
+        Row row;
+        for (const auto& slot : m_cfg.doubleElements)
         {
-        case DoubleLineContent::IconAndLine1: return IconAndText(m_in.media.line1);
-        case DoubleLineContent::Line2: return TextOnly(m_in.media.line2);
-        case DoubleLineContent::Spectrum: return SpectrumOnly();
-        case DoubleLineContent::None:
-        default: return {};
+            if (slot.placement != placement)
+                continue;
+            switch (slot.element)
+            {
+            case DoubleElement::Cover:
+                if (m_cfg.coverEnabled)
+                    row.push_back({ Slot::Cover });
+                break;
+            case DoubleElement::StatusIcon:
+                if (m_cfg.statusIconEnabled)
+                    row.push_back({ Slot::Icon });
+                break;
+            case DoubleElement::Line1:
+                if (m_cfg.textEnabled)
+                    row.push_back(TextElement(m_in.media.line1, slot.width, 0));
+                break;
+            case DoubleElement::Line2:
+                if (m_cfg.textEnabled)
+                    row.push_back(TextElement(m_in.media.line2, slot.width, 1));
+                break;
+            case DoubleElement::Spectrum:
+                if (m_showSpectrum)
+                    row.push_back(SpectrumElement(slot.width));
+                break;
+            }
         }
+        return row;
     }
 
     // ---- 版面 ----
@@ -425,40 +458,53 @@ public:
     void DrawSingle(Row row, int canvasW, int canvasH)
     {
         LayoutRow(row, canvasW - 2 * m_pad, canvasH);
-        DrawRow(row, m_pad, 0, canvasH, 0);
+        DrawRow(row, m_pad, 0, canvasH);
     }
 
-    // 雙行：封面跨兩行（或不顯示），兩列各自排列；只有一列有內容時，它在整個畫布高度內垂直置中（4.3）
-    void DrawDouble(Row row1, Row row2, DoubleCoverPosition coverPos, int canvasW, int canvasH, int row1Top, int row1H,
+    // 雙行（4.4）：左右兩側的元素跨兩行（整個畫布高度），中間兩列各自排列；
+    // 只有一列有內容時，它在整個畫布高度內垂直置中（4.3）
+    void DrawDouble(Row left, Row row1, Row row2, Row right, int canvasW, int canvasH, int row1Top, int row1H,
                     int row2Top, int row2H)
     {
         const int row_size = (std::max)(1, (std::min)(row1H, row2H)); // 一般列高：圖示大小與字型縮放以此為準
         m_font.FitTo(row_size);
 
         const int content_w = canvasW - 2 * m_pad;
-        int side = (coverPos != DoubleCoverPosition::None && m_cfg.coverEnabled) ? CoverSidePx(canvasH, m_dpi) : 0;
-        if (side > 0)
+        for (Row* side : { &left, &right })
+            for (auto& e : *side)
+                e.width = e.slot == Slot::Text ? e.pref : FixedWidth(e, canvasH);
+
+        // 中間兩列至少要放得下不能縮的圖示；跨兩行的元素依 4.4 的順序讓出空間：
+        // 先壓縮文字，再縮減頻譜，最後隱藏封面（圖示不縮）
+        const bool has_rows = !row1.empty() || !row2.empty();
+        const int need = has_rows ? (std::max)({ 1, MinRowWidth(row1, row_size), MinRowWidth(row2, row_size) }) : 0;
+        auto rows_avail = [&]
         {
-            // 版面不足時最後才隱藏封面（4.4）：文字與頻譜都可以縮到 0，只有圖示不能縮
-            const int rows_avail = content_w - side - m_spacing;
-            const int need = (std::max)(MinRowWidth(row1, row_size), MinRowWidth(row2, row_size));
-            if (rows_avail < need || rows_avail <= 0)
-                side = 0;
-        }
-        int rows_x = m_pad;
-        int rows_w = content_w;
-        if (side > 0)
-        {
-            rows_w -= side + m_spacing;
-            int cover_x = m_pad;
-            if (coverPos == DoubleCoverPosition::Left)
-                rows_x += side + m_spacing;
-            else
-                cover_x = m_pad + rows_w + m_spacing;
-            const int cover_y = (canvasH - side) / 2;
-            if (Intersects(cover_x, cover_y, side, side))
-                RenderCover(m_g, cover_x, cover_y, side, m_in.media, m_cfg, m_info, m_in.covers);
-        }
+            const int lw = RowWidth(left);
+            const int rw = RowWidth(right);
+            const int groups = (lw > 0 ? 1 : 0) + (rw > 0 ? 1 : 0) + (has_rows ? 1 : 0);
+            return content_w - lw - rw - (groups > 1 ? m_spacing * (groups - 1) : 0);
+        };
+        for (Slot shrink : { Slot::Text, Slot::Spectrum, Slot::Cover })
+            for (Row* side : { &left, &right })
+                for (auto& e : *side)
+                {
+                    const int overflow = need - rows_avail();
+                    if (overflow <= 0 || e.slot != shrink || e.width <= 0)
+                        continue;
+                    e.width = shrink == Slot::Cover ? 0 : e.width - (std::min)(overflow, e.width);
+                }
+
+        const int lw = RowWidth(left);
+        const int rw = RowWidth(right);
+        if (lw > 0)
+            DrawRow(left, m_pad, 0, canvasH);
+        if (rw > 0)
+            DrawRow(right, m_pad + content_w - rw, 0, canvasH);
+        if (!has_rows)
+            return;
+        const int rows_x = m_pad + (lw > 0 ? lw + m_spacing : 0);
+        const int rows_w = rows_avail();
 
         const bool has1 = RowHasContent(row1);
         const bool has2 = RowHasContent(row2);
@@ -475,23 +521,23 @@ public:
         if (has1)
         {
             LayoutRow(row1, rows_w, row_size);
-            DrawRow(row1, rows_x, row1Top, row1H, 0);
+            DrawRow(row1, rows_x, row1Top, row1H);
         }
         if (has2)
         {
             LayoutRow(row2, rows_w, row_size);
-            DrawRow(row2, rows_x, row2Top, row2H, 1);
+            DrawRow(row2, rows_x, row2Top, row2H);
         }
     }
 
 private:
-    int FixedWidth(Slot slot, int sizeH) const
+    int FixedWidth(const Element& e, int sizeH) const
     {
-        switch (slot)
+        switch (e.slot)
         {
         case Slot::Cover: return CoverSidePx(sizeH, m_dpi);
         case Slot::Icon: return StatusIconWidthPx(sizeH);
-        case Slot::Spectrum: return SpectrumWidthPx(m_cfg, m_dpi);
+        case Slot::Spectrum: return e.pref;
         case Slot::Text:
         default: return 0;
         }
@@ -503,8 +549,17 @@ private:
         int total = 0;
         for (const auto& e : row)
             if (e.slot == Slot::Icon)
-                total += FixedWidth(e.slot, sizeH);
+                total += FixedWidth(e, sizeH);
         return total;
+    }
+
+    // 已分配寬度的一列總寬（含間距）
+    int RowWidth(const Row& row) const
+    {
+        std::vector<int> widths;
+        for (const auto& e : row)
+            widths.push_back(e.width);
+        return JoinWidths(widths, m_spacing);
     }
 
     // 分配寬度：封面、圖示、頻譜固定，文字分配剩下的空間。
@@ -512,7 +567,7 @@ private:
     void LayoutRow(Row& row, int avail, int sizeH) const
     {
         for (auto& e : row)
-            e.width = FixedWidth(e.slot, sizeH);
+            e.width = FixedWidth(e, sizeH);
         auto fixed_total = [&]
         {
             int total = 0;
@@ -537,20 +592,39 @@ private:
             if (fixed_total() > avail && e.slot == Slot::Cover)
                 e.width = 0;
         }
+        // 文字分配剩下的空間；同一列有多段文字時依各自的保留寬度等比例分配
         int fixed_count = 0;
+        int text_count = 0;
+        long long pref_sum = 0;
         for (const auto& e : row)
-            fixed_count += (e.slot != Slot::Text && e.width > 0) ? 1 : 0;
+        {
+            if (e.slot == Slot::Text)
+            {
+                ++text_count;
+                pref_sum += (std::max)(1, e.pref);
+            }
+            else if (e.width > 0)
+            {
+                ++fixed_count;
+            }
+        }
+        if (text_count == 0)
+            return;
+        const int gap = fixed_count > 0 ? m_spacing : 0;
+        int rest = (std::max)(0, avail - fixed_total() - gap - m_spacing * (text_count - 1));
+        long long pref_left = pref_sum;
         for (auto& e : row)
         {
             if (e.slot != Slot::Text)
                 continue;
-            const int gap = fixed_count > 0 ? m_spacing : 0;
-            e.width = (std::max)(0, avail - fixed_total() - gap);
-            break; // 每列最多一段文字
+            const long long pref = (std::max)(1, e.pref);
+            e.width = static_cast<int>(rest * pref / pref_left); // 最後一段拿到剩下的全部
+            rest -= e.width;
+            pref_left -= pref;
         }
     }
 
-    void DrawRow(const Row& row, int x0, int top, int h, int marqueeRow)
+    void DrawRow(const Row& row, int x0, int top, int h)
     {
         const COLORREF icon_color = StatusIconColor(m_cfg, m_info);
         int x = x0;
@@ -585,7 +659,7 @@ private:
                     break;
                 case Slot::Text:
                     if (e.text != nullptr && !e.text->empty())
-                        DrawTextRun(*e.text, x, top, e.width, h, marqueeRow);
+                        DrawTextRun(*e.text, x, top, e.width, h, e.marqueeRow);
                     break;
                 }
             }
@@ -675,12 +749,17 @@ private:
 
 } // namespace
 
-int SpectrumWidthPx(const Config& cfg, int dpi)
+int SpectrumWidthPx(const Config& cfg, int dpi, int widthOverride)
 {
     const int bw = (std::max)(1, ScalePx(cfg.barWidth, dpi));
     const int gap = ScalePx(cfg.barGap, dpi);
     const int full = cfg.bands * (bw + gap) - gap;
-    return (std::min)(full, ScalePx(cfg.spectrumMaxWidth, dpi));
+    return (std::min)(full, ScalePx(widthOverride > 0 ? widthOverride : cfg.spectrumMaxWidth, dpi));
+}
+
+int TextWidthPx(const Config& cfg, int dpi, int widthOverride)
+{
+    return ScalePx(widthOverride > 0 ? widthOverride : cfg.textMaxWidth, dpi);
 }
 
 bool SpectrumCollapsed(const Config& cfg, bool idle)
@@ -702,29 +781,40 @@ int ComputeItemWidthPx(ItemKind kind, const Config& cfg, int itemHeightPx, int d
     const int h = (std::max)(itemHeightPx, 1);
     const int pad = ScalePx(layout.padding, dpi);
     const int spacing = ScalePx(layout.spacing, dpi);
-    const int text = cfg.textEnabled ? ScalePx(cfg.textMaxWidth, dpi) : 0;
-    const int spectrum = (cfg.spectrumEnabled && !SpectrumCollapsed(cfg, idle)) ? SpectrumWidthPx(cfg, dpi) : 0;
+    const int text = cfg.textEnabled ? TextWidthPx(cfg, dpi) : 0;
+    const bool spectrum_on = cfg.spectrumEnabled && !SpectrumCollapsed(cfg, idle);
+    const int spectrum = spectrum_on ? SpectrumWidthPx(cfg, dpi) : 0;
     auto icon_for = [&](int rowH) { return cfg.statusIconEnabled ? StatusIconWidthPx(rowH) : 0; };
     const int icon = icon_for(h);
 
-    // 雙行版面：封面（跨兩行）+ 兩行內容中較寬的一行（4.4）
+    // 雙行版面：左側跨兩行的元素 + 兩行中較寬的一行 + 右側跨兩行的元素（4.4）
     auto double_parts = [&](int canvasH, int rowH) -> std::vector<int>
     {
-        const int cover =
-            (cfg.doubleCover != DoubleCoverPosition::None && cfg.coverEnabled) ? CoverSidePx(canvasH, dpi) : 0;
-        const int row_icon = icon_for(rowH);
-        auto line_width = [&](DoubleLineContent c)
+        auto group = [&](DoublePlacement placement, int sizeH)
         {
-            switch (c)
+            std::vector<int> widths;
+            for (const auto& slot : cfg.doubleElements)
             {
-            case DoubleLineContent::IconAndLine1: return JoinWidths({ row_icon, text }, spacing);
-            case DoubleLineContent::Line2: return text;
-            case DoubleLineContent::Spectrum: return spectrum;
-            case DoubleLineContent::None:
-            default: return 0;
+                if (slot.placement != placement)
+                    continue;
+                switch (slot.element)
+                {
+                case DoubleElement::Cover: widths.push_back(cfg.coverEnabled ? CoverSidePx(sizeH, dpi) : 0); break;
+                case DoubleElement::StatusIcon: widths.push_back(icon_for(sizeH)); break;
+                case DoubleElement::Line1:
+                case DoubleElement::Line2:
+                    widths.push_back(cfg.textEnabled ? TextWidthPx(cfg, dpi, slot.width) : 0);
+                    break;
+                case DoubleElement::Spectrum:
+                    widths.push_back(spectrum_on ? SpectrumWidthPx(cfg, dpi, slot.width) : 0);
+                    break;
+                }
             }
+            return JoinWidths(widths, spacing);
         };
-        return { cover, (std::max)(line_width(cfg.doubleLine1), line_width(cfg.doubleLine2)) };
+        return { group(DoublePlacement::Left, canvasH),
+                 (std::max)(group(DoublePlacement::Row1, rowH), group(DoublePlacement::Row2, rowH)),
+                 group(DoublePlacement::Right, canvasH) };
     };
 
     std::vector<int> parts;
@@ -744,8 +834,10 @@ int ComputeItemWidthPx(ItemKind kind, const Config& cfg, int itemHeightPx, int d
             {
             case PanelElement::Cover: parts.push_back(cfg.coverEnabled ? CoverSidePx(h, dpi) : 0); break;
             case PanelElement::StatusIcon: parts.push_back(icon); break;
-            case PanelElement::Text: parts.push_back(text); break;
-            case PanelElement::Spectrum: parts.push_back(spectrum); break;
+            case PanelElement::Text: parts.push_back(cfg.textEnabled ? TextWidthPx(cfg, dpi, slot.width) : 0); break;
+            case PanelElement::Spectrum:
+                parts.push_back(spectrum_on ? SpectrumWidthPx(cfg, dpi, slot.width) : 0);
+                break;
             }
         }
         break;
@@ -989,7 +1081,8 @@ RenderResult RenderItem(Gdiplus::Graphics& g, ItemKind kind, const ItemDrawInfo&
         if (UseDoubleLine(cfg.Layout(kind).mode, h, p.LineHeight(), info.dpi))
         {
             p.Result().doubleLine = true;
-            p.DrawDouble(p.LineRow(cfg.doubleLine1), p.LineRow(cfg.doubleLine2), cfg.doubleCover, w, h, 0, half, half,
+            p.DrawDouble(p.DoubleRow(DoublePlacement::Left), p.DoubleRow(DoublePlacement::Row1),
+                         p.DoubleRow(DoublePlacement::Row2), p.DoubleRow(DoublePlacement::Right), w, h, 0, half, half,
                          h - half);
         }
         else
@@ -1002,12 +1095,12 @@ RenderResult RenderItem(Gdiplus::Graphics& g, ItemKind kind, const ItemDrawInfo&
         {
             // 第一行：狀態圖示 + 雙行第一行模板；第二行：雙行第二行模板（4.3）
             p.Result().doubleLine = true;
-            p.DrawDouble(p.IconAndText(in.media.line1), p.TextOnly(in.media.line2), DoubleCoverPosition::None, w, h, 0,
-                         half, half, h - half);
+            p.DrawDouble({}, p.IconAndText(in.media.line1, 0), p.TextOnly(in.media.line2, 1), {}, w, h, 0, half, half,
+                         h - half);
         }
         else
         {
-            p.DrawSingle(p.IconAndText(in.media.single), w, h);
+            p.DrawSingle(p.IconAndText(in.media.single, 0), w, h);
         }
         break;
     case ItemKind::MediaCover: p.DrawSingle(Row{ { Slot::Cover } }, w, h); break; // 這個項目本身就是封面，不看封面開關
@@ -1022,26 +1115,22 @@ RenderResult RenderItem(Gdiplus::Graphics& g, ItemKind kind, const ItemDrawInfo&
             p.SetVisible(RECT{ c.offsetX, c.offsetY, c.offsetX + w, c.offsetY + h });
             const Gdiplus::GraphicsState state = g.Save();
             g.TranslateTransform(static_cast<float>(-c.offsetX), static_cast<float>(-c.offsetY));
-            p.DrawDouble(p.LineRow(cfg.doubleLine1), p.LineRow(cfg.doubleLine2), cfg.doubleCover, c.width, c.height,
+            p.DrawDouble(p.DoubleRow(DoublePlacement::Left), p.DoubleRow(DoublePlacement::Row1),
+                         p.DoubleRow(DoublePlacement::Row2), p.DoubleRow(DoublePlacement::Right), c.width, c.height,
                          c.row1Top, c.row1Height, c.row2Top, c.row2Height);
             g.Restore(state);
         }
         else if (kind == ItemKind::MediaPanelTop)
         {
-            // 未配對的上片：單行顯示第一行的內容，含小封面（4.6.5）
-            Row row;
-            const bool cover = cfg.coverEnabled && cfg.doubleCover != DoubleCoverPosition::None;
-            if (cover && cfg.doubleCover == DoubleCoverPosition::Left)
-                row.push_back({ Slot::Cover });
-            for (const auto& e : p.LineRow(cfg.doubleLine1))
-                row.push_back(e);
-            if (cover && cfg.doubleCover == DoubleCoverPosition::Right)
-                row.push_back({ Slot::Cover });
+            // 未配對的上片：單行顯示左側跨兩行的元素、第一行、右側跨兩行的元素（例如小封面，4.6.5）
+            Row row = p.DoubleRow(DoublePlacement::Left);
+            for (Row part : { p.DoubleRow(DoublePlacement::Row1), p.DoubleRow(DoublePlacement::Right) })
+                row.insert(row.end(), part.begin(), part.end());
             p.DrawSingle(std::move(row), w, h);
         }
         else
         {
-            p.DrawSingle(p.LineRow(cfg.doubleLine2), w, h); // 未配對的下片：單行顯示第二行的內容
+            p.DrawSingle(p.DoubleRow(DoublePlacement::Row2), w, h); // 未配對的下片：單行顯示第二行的內容
         }
         break;
     }

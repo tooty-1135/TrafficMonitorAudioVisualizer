@@ -20,8 +20,9 @@ enum class LanguageSetting { Auto, ZhTW, English };
 enum class StatusIconColorSource { Text, Spectrum };
 enum class LayoutMode { Auto, Single, Double };
 enum class PanelElement { Cover, StatusIcon, Text, Spectrum };
-enum class DoubleCoverPosition { None, Left, Right };
-enum class DoubleLineContent { IconAndLine1, Line2, Spectrum, None };
+// 雙行版面（4.4）：可放置的元素與位置
+enum class DoubleElement { Cover, StatusIcon, Line1, Line2, Spectrum };
+enum class DoublePlacement { Row1, Row2, Left, Right, Hidden }; // Left / Right：靠該側、跨兩行
 enum class SliceGapMode { Keep, Skip };
 enum class BandValueMode { Max, Rms };
 enum class SpectrumColorMode { Solid, Gradient, FollowText };
@@ -30,6 +31,7 @@ enum class IdleCondition { Silence, NoMedia, Both };
 enum class IdleBehavior { Baseline, Collapse, Hide };
 
 inline constexpr int kPanelElementCount = 4;
+inline constexpr int kDoubleElementCount = 5;
 
 // 數值設定的合法範圍（第 10 節）：設定檔讀取與設定視窗共用
 struct IntRange
@@ -56,6 +58,7 @@ inline constexpr IntRange kBarWidth{ 1, 20 };
 inline constexpr IntRange kBarGap{ 0, 10 };
 inline constexpr IntRange kBarRadius{ 0, 10 };
 inline constexpr IntRange kSpectrumMaxWidth{ 20, 600 };
+inline constexpr IntRange kElementWidth{ 0, 600 }; // 個別元素的寬度覆寫；0 = 沿用全域設定
 inline constexpr DoubleRange kGain{ 0.1, 10.0 };
 inline constexpr DoubleRange kNoiseFloorDb{ -100.0, -30.0 };
 inline constexpr IntRange kAttackMs{ 0, 500 };
@@ -66,12 +69,30 @@ inline constexpr DoubleRange kSilenceThresholdDb{ -90.0, -20.0 };
 inline constexpr IntRange kIdleDelaySec{ 0, 30 };
 } // namespace limits
 
+// 文字與頻譜可以覆寫寬度（96 DPI px）：0 = 沿用「文字最大寬度」「頻譜總寬度上限」。其他元素忽略。
 struct PanelElementSlot
 {
     PanelElement element{};
     bool enabled{ true };
+    int width{};
     bool operator==(const PanelElementSlot&) const = default;
 };
+
+// 雙行版面的一個元素：位置 + 寬度覆寫。同一位置內依清單順序由左到右排列（4.4）。
+struct DoubleElementSlot
+{
+    DoubleElement element{};
+    DoublePlacement placement{ DoublePlacement::Hidden };
+    int width{};
+    bool operator==(const DoubleElementSlot&) const = default;
+};
+
+// 文字、頻譜才有寬度覆寫
+inline bool HasWidthOverride(PanelElement e) { return e == PanelElement::Text || e == PanelElement::Spectrum; }
+inline bool HasWidthOverride(DoubleElement e)
+{
+    return e == DoubleElement::Line1 || e == DoubleElement::Line2 || e == DoubleElement::Spectrum;
+}
 
 // 每個 Item 的版面設定（規格 4.2）
 struct ItemLayoutConfig
@@ -117,9 +138,14 @@ struct Config
         { PanelElement::Text, true },
         { PanelElement::Spectrum, true },
     } };
-    DoubleCoverPosition doubleCover{ DoubleCoverPosition::Left };
-    DoubleLineContent doubleLine1{ DoubleLineContent::IconAndLine1 };
-    DoubleLineContent doubleLine2{ DoubleLineContent::Spectrum };
+    // 預設：封面在左側跨兩行；第一行「狀態圖示 + 第一行模板」；第二行「頻譜」
+    std::array<DoubleElementSlot, kDoubleElementCount> doubleElements{ {
+        { DoubleElement::Cover, DoublePlacement::Left },
+        { DoubleElement::StatusIcon, DoublePlacement::Row1 },
+        { DoubleElement::Line1, DoublePlacement::Row1 },
+        { DoubleElement::Spectrum, DoublePlacement::Row2 },
+        { DoubleElement::Line2, DoublePlacement::Hidden },
+    } };
     SliceGapMode sliceGap{ SliceGapMode::Keep };
 
     // ---- 頻譜 ----

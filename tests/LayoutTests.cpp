@@ -97,6 +97,40 @@ SpectrumView SampleSpectrum()
         s.levels[b] = 0.2f + 0.03f * b;
     return s;
 }
+// 自訂的雙行版面：封面左側跨兩行、第一行「圖示 + 第一行模板（100 px）」、第二行「第二行模板（120 px）」、
+// 頻譜右側跨兩行（60 px）
+Config CustomDoubleLayout()
+{
+    Config cfg;
+    cfg.doubleElements = { { { DoubleElement::Cover, DoublePlacement::Left },
+                             { DoubleElement::StatusIcon, DoublePlacement::Row1 },
+                             { DoubleElement::Line1, DoublePlacement::Row1, 100 },
+                             { DoubleElement::Line2, DoublePlacement::Row2, 120 },
+                             { DoubleElement::Spectrum, DoublePlacement::Right, 60 } } };
+    return cfg;
+}
+
+// 頻譜（漸層藍紫色）的像素：文字、圖示、音符封面都是白色或灰色
+bool IsSpectrumColor(uint32_t px)
+{
+    const int r = (px >> 16) & 0xFF;
+    const int b = px & 0xFF;
+    return b - r > 40;
+}
+
+bool IsChanged(uint32_t px)
+{
+    return px != kBackground;
+}
+
+int CountIf(const Painted& p, int x0, int y0, int x1, int y1, bool (*pred)(uint32_t))
+{
+    int n = 0;
+    for (int y = y0; y < y1; ++y)
+        for (int x = x0; x < x1; ++x)
+            n += pred(p.At(x, y)) ? 1 : 0;
+    return n;
+}
 } // namespace
 
 TEST_CASE("Marquee: offset follows elapsed time with a pause at the start")
@@ -234,6 +268,125 @@ TEST_CASE("Layout: double-line widths")
     d.items[Index(ItemKind::MediaPanelBottom)].padding = 10;
     CHECK(ComputeItemWidthPx(ItemKind::MediaPanelBottom, d, 20, 96) ==
           ComputeItemWidthPx(ItemKind::MediaPanelTop, d, 20, 96));
+}
+
+TEST_CASE("Layout: custom double layout widths")
+{
+    const Config cfg = CustomDoubleLayout();
+    // 高 40：封面 36 + 兩行中較寬者（第一行 圖示 10 + 4 + 100 = 114；第二行 120）+ 頻譜 60（上限 60 < 95）
+    CHECK(ComputeItemWidthPx(ItemKind::MediaPanel, cfg, 40, 96, false, true) == 36 + 4 + 120 + 4 + 60 + 2 * 2);
+    // 切片：畫布高 41 → 封面 37
+    CHECK(ComputeItemWidthPx(ItemKind::MediaPanelTop, cfg, 20, 96) == 37 + 4 + 120 + 4 + 60 + 2 * 2);
+
+    // 兩段文字在同一行：寬度相加
+    Config same = cfg;
+    same.doubleElements[3].placement = DoublePlacement::Row1;
+    CHECK(ComputeItemWidthPx(ItemKind::MediaPanel, same, 40, 96, false, true) ==
+          36 + 4 + (10 + 4 + 100 + 4 + 120) + 4 + 60 + 2 * 2);
+
+    // 單行版面的寬度覆寫：文字 100、頻譜 50
+    Config single;
+    single.panelElements[2].width = 100;
+    single.panelElements[3].width = 50;
+    CHECK(ComputeItemWidthPx(ItemKind::MediaPanel, single, 20, 96) == 16 + 10 + 100 + 50 + 3 * 4 + 2 * 2);
+    // 頻譜的寬度覆寫大於長條實際寬度時不會變寬
+    single.panelElements[3].width = 300;
+    CHECK(ComputeItemWidthPx(ItemKind::MediaPanel, single, 20, 96) == 16 + 10 + 100 + 95 + 3 * 4 + 2 * 2);
+    // 寬度覆寫同樣跟隨 DPI
+    CHECK(SpectrumWidthPx(Config{}, 120, 50) == 63);
+    CHECK(TextWidthPx(Config{}, 120, 100) == 125);
+}
+
+TEST_CASE("Layout: spectrum spanning both rows on the right")
+{
+    const Config cfg = CustomDoubleLayout();
+    const MediaView media = SampleMedia();
+    const SpectrumView spectrum = SampleSpectrum();
+    CoverCache covers;
+    const int w = ComputeItemWidthPx(ItemKind::MediaPanel, cfg, 40, 96, false, true);
+    const Painted p = Paint(ItemKind::MediaPanel, w, 40,
+                            RenderInputs{ .cfg = cfg, .spectrum = spectrum, .media = media, .covers = covers });
+    CHECK(p.result.doubleLine);
+    // 頻譜在最右邊 60 px，上下兩半都有長條；其他地方沒有頻譜色
+    const int sx = w - 2 - 60;
+    CHECK(CountIf(p, sx, 0, w, 20, IsSpectrumColor) > 50);
+    CHECK(CountIf(p, sx, 20, w, 40, IsSpectrumColor) > 50);
+    CHECK(CountIf(p, 0, 0, sx, 40, IsSpectrumColor) == 0);
+    // 封面在最左邊跨兩行；兩行文字都在中間
+    CHECK(CountIf(p, 2, 2, 38, 38, IsChanged) > 600);
+    CHECK(CountIf(p, 42, 0, sx, 20, IsChanged) > 30);
+    CHECK(CountIf(p, 42, 20, sx, 40, IsChanged) > 30);
+}
+
+TEST_CASE("Layout: narrow double layout shrinks the spanning spectrum before hiding the cover")
+{
+    Config cfg = CustomDoubleLayout();
+    cfg.doubleElements[3].placement = DoublePlacement::Hidden;
+    cfg.textEnabled = false; // 中間只剩不能縮的圖示（10 px）
+    const MediaView media = SampleMedia();
+    const SpectrumView spectrum = SampleSpectrum();
+    CoverCache covers;
+    auto paint = [&](int w)
+    {
+        return Paint(ItemKind::MediaPanel, w, 40,
+                     RenderInputs{ .cfg = cfg, .spectrum = spectrum, .media = media, .covers = covers });
+    };
+    // 寬度足夠：封面 36 + 圖示 10 + 頻譜 60 + 間距 8 + 內距 4 = 118
+    const Painted full = paint(118);
+    const int full_spectrum = CountIf(full, 0, 0, full.w, 40, IsSpectrumColor);
+    CHECK(full_spectrum > 200);
+    // 少 18 px：頻譜縮成 42 px，封面保留
+    const Painted shrunk = paint(100);
+    const int shrunk_spectrum = CountIf(shrunk, 0, 0, shrunk.w, 40, IsSpectrumColor);
+    CHECK(shrunk_spectrum > 100);
+    CHECK(shrunk_spectrum < full_spectrum);
+    CHECK(CountIf(shrunk, 2, 2, 38, 38, IsChanged) > 600);
+    // 頻譜縮到 0 仍不夠才隱藏封面
+    const Painted no_spectrum = paint(60);
+    CHECK(CountIf(no_spectrum, 0, 0, no_spectrum.w, 40, IsSpectrumColor) == 0);
+    CHECK(CountIf(no_spectrum, 2, 2, 38, 38, IsChanged) > 600);
+    const Painted no_cover = paint(50);
+    CHECK(no_cover.Changed() > 0);
+    CHECK(no_cover.Changed() < 120); // 只剩圖示（10 × 10）
+}
+
+TEST_CASE("Layout: paired slices reproduce a custom double layout; unpaired top keeps spanning elements")
+{
+    Config cfg = CustomDoubleLayout();
+    cfg.items[Index(ItemKind::MediaPanel)].mode = LayoutMode::Double;
+    cfg.sliceGap = SliceGapMode::Skip;
+    const MediaView media = SampleMedia();
+    const SpectrumView spectrum = SampleSpectrum();
+    CoverCache covers;
+    const int w = 300;
+    const int h = 20;
+    const Painted panel = Paint(ItemKind::MediaPanel, w, 2 * h,
+                                RenderInputs{ .cfg = cfg, .spectrum = spectrum, .media = media, .covers = covers });
+    const RECT top{ 0, 0, w, h };
+    const RECT bottom{ 0, h, w, 2 * h };
+    const SliceCanvas ct = MakeSliceCanvas(ItemKind::MediaPanelTop, top, bottom, 0, cfg.sliceGap);
+    const SliceCanvas cb = MakeSliceCanvas(ItemKind::MediaPanelBottom, top, bottom, 0, cfg.sliceGap);
+    const Painted t = Paint(ItemKind::MediaPanelTop, w, h,
+                            RenderInputs{ .cfg = cfg, .spectrum = spectrum, .media = media, .covers = covers, .slice = &ct });
+    const Painted b = Paint(ItemKind::MediaPanelBottom, w, h,
+                            RenderInputs{ .cfg = cfg, .spectrum = spectrum, .media = media, .covers = covers, .slice = &cb });
+    int diff = 0;
+    for (int y = 0; y < h; ++y)
+        for (int x = 0; x < w; ++x)
+        {
+            diff += t.At(x, y) != panel.At(x, y) ? 1 : 0;
+            diff += b.At(x, y) != panel.At(x, y + h) ? 1 : 0;
+        }
+    CHECK(diff == 0);
+
+    // 未配對：上片 = 左側 + 第一行 + 右側（頻譜在最右邊）；下片 = 第二行（只有文字，沒有頻譜）
+    const Painted lone_top = Paint(ItemKind::MediaPanelTop, w, h,
+                                   RenderInputs{ .cfg = cfg, .spectrum = spectrum, .media = media, .covers = covers });
+    const Painted lone_bottom = Paint(ItemKind::MediaPanelBottom, w, h,
+                                      RenderInputs{ .cfg = cfg, .spectrum = spectrum, .media = media, .covers = covers });
+    CHECK(CountIf(lone_top, w - 2 - 60, 0, w, h, IsSpectrumColor) > 20);
+    CHECK(CountIf(lone_bottom, 0, 0, w, h, IsSpectrumColor) == 0);
+    CHECK(lone_bottom.Changed() > 30);
 }
 
 TEST_CASE("Layout: paired slices reproduce the double-line panel")

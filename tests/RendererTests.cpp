@@ -45,9 +45,11 @@ TEST_CASE("Renderer: widths follow settings, not content")
     CHECK(ComputeItemWidthPx(ItemKind::MediaPanel, p, 20, 96) == 10 + 4 + 160 + 4);
 
     Config s;
-    s.doubleCover = DoubleCoverPosition::None;
-    s.doubleLine1 = DoubleLineContent::Spectrum;
-    s.doubleLine2 = DoubleLineContent::None;
+    s.doubleElements = { { { DoubleElement::Spectrum, DoublePlacement::Row1 },
+                           { DoubleElement::Cover, DoublePlacement::Hidden },
+                           { DoubleElement::StatusIcon, DoublePlacement::Hidden },
+                           { DoubleElement::Line1, DoublePlacement::Hidden },
+                           { DoubleElement::Line2, DoublePlacement::Hidden } } };
     CHECK(ComputeItemWidthPx(ItemKind::MediaPanelTop, s, 20, 96) == 95 + 4);
 
     // DPI 縮放

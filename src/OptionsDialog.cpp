@@ -1,6 +1,8 @@
 #include "OptionsDialog.h"
 
+#include "DrawContext.h"
 #include "ItemKind.h"
+#include "Renderer.h"
 #include "resource.h"
 
 #include <commctrl.h>
@@ -8,7 +10,9 @@
 #include <shellapi.h>
 #include <uxtheme.h>
 
+#include <algorithm>
 #include <array>
+#include <cmath>
 #include <vector>
 
 namespace av
@@ -161,7 +165,7 @@ private:
             return FALSE;
         case kMsgRelayout:
             LayoutPages();
-            AutosizePanelList();
+            AutosizeLists();
             return TRUE;
         case WM_DESTROY:
             KillTimer(hwnd, kRefreshTimer);
@@ -184,6 +188,11 @@ private:
                 OnPanelListChanged(*reinterpret_cast<const NMLISTVIEW*>(lp));
                 return TRUE;
             }
+            if (hdr->idFrom == IDC_LAY_DLIST && hdr->code == LVN_ITEMCHANGED)
+            {
+                OnDoubleListChanged(*reinterpret_cast<const NMLISTVIEW*>(lp));
+                return TRUE;
+            }
             return FALSE;
         }
         case WM_DRAWITEM:
@@ -192,6 +201,11 @@ private:
             if (d->CtlType == ODT_BUTTON)
             {
                 DrawColorButton(*d);
+                return TRUE;
+            }
+            if (d->CtlType == ODT_STATIC && d->CtlID == IDC_LAY_PREVIEW)
+            {
+                DrawLayoutPreview(*d);
                 return TRUE;
             }
             return FALSE;
@@ -226,6 +240,8 @@ private:
                 return true;
             case IDC_LAY_UP: MovePanelElement(-1); return true;
             case IDC_LAY_DOWN: MovePanelElement(+1); return true;
+            case IDC_LAY_DUP: MoveDoubleElement(-1); return true;
+            case IDC_LAY_DDOWN: MoveDoubleElement(+1); return true;
             default:
                 // 核取方塊
                 MarkDirty();
@@ -240,6 +256,8 @@ private:
             MarkDirty();
             if (id == IDC_MED_SINGLE || id == IDC_MED_LINE1 || id == IDC_MED_LINE2)
                 UpdatePreview();
+            if (id == IDC_LAY_SWIDTH || id == IDC_LAY_DWIDTH)
+                OnWidthEdited(id);
             return true;
         }
         if (code == CBN_SELCHANGE)
@@ -248,6 +266,8 @@ private:
                 SwitchLayoutItem();
             else
                 MarkDirty();
+            if (id == IDC_LAY_DPOS)
+                OnPlacementChanged();
             UpdateEnables();
             return true;
         }
@@ -278,12 +298,20 @@ private:
                 EnableThemeDialogTexture(m_pages[i], ETDT_ENABLETAB);
         }
 
-        HWND list = Ctl(IDC_LAY_PANEL_LIST);
-        ListView_SetExtendedListViewStyle(list, LVS_EX_CHECKBOXES | LVS_EX_FULLROWSELECT | LVS_EX_DOUBLEBUFFER);
-        LVCOLUMNW col{};
-        col.mask = LVCF_WIDTH;
-        col.cx = 100;
-        ListView_InsertColumn(list, 0, &col);
+        // 單行元素：勾選 = 顯示；欄位：名稱、寬度。雙行元素：名稱、位置、寬度
+        auto setup_list = [](HWND list, DWORD extra, int columns)
+        {
+            ListView_SetExtendedListViewStyle(list, extra | LVS_EX_FULLROWSELECT | LVS_EX_DOUBLEBUFFER);
+            for (int i = 0; i < columns; ++i)
+            {
+                LVCOLUMNW col{};
+                col.mask = LVCF_WIDTH;
+                col.cx = 60;
+                ListView_InsertColumn(list, i, &col);
+            }
+        };
+        setup_list(Ctl(IDC_LAY_PANEL_LIST), LVS_EX_CHECKBOXES, 2);
+        setup_list(Ctl(IDC_LAY_DLIST), 0, 3);
 
         m_loading = true;
         ApplyTexts();
@@ -292,7 +320,7 @@ private:
         UpdateEnables();
         RefreshDynamic();
         LayoutPages();
-        AutosizePanelList();
+        AutosizeLists();
         ShowPage(0);
         SetDirty(false);
         SetTimer(hwnd, kRefreshTimer, kRefreshMs, nullptr);
@@ -366,6 +394,8 @@ private:
             }
         }
         FillPanelList(-1);
+        FillDoubleList(-1);
+        LoadElementEditors();
         m_loading = was_loading;
     }
 
@@ -506,9 +536,8 @@ private:
         SetCombo(IDC_LAY_ITEM, m_layoutItem);
         LoadLayoutItem();
         FillPanelList(-1);
-        SetCombo(IDC_LAY_COVER, static_cast<int>(c.doubleCover));
-        SetCombo(IDC_LAY_LINE1, static_cast<int>(c.doubleLine1));
-        SetCombo(IDC_LAY_LINE2, static_cast<int>(c.doubleLine2));
+        FillDoubleList(-1);
+        LoadElementEditors();
         SetCombo(IDC_LAY_GAP, static_cast<int>(c.sliceGap));
         // 頻譜
         SetCheck(IDC_SPE_ENABLE, c.spectrumEnabled);
@@ -535,6 +564,7 @@ private:
 
         for (const ColorButton& b : kColorButtons)
             InvalidateRect(Ctl(b.id), nullptr, FALSE);
+        InvalidateLayoutPreview();
         m_loading = was_loading;
     }
 
@@ -584,7 +614,7 @@ private:
         LoadLayoutItem();
     }
 
-    // 所有控制項 → m_work（顏色與單行元素順序在變更時已直接寫入 m_work）
+    // 所有控制項 → m_work（顏色與元素清單在變更時已直接寫入 m_work）
     bool StoreAll()
     {
         Config c = m_work;
@@ -610,12 +640,9 @@ private:
             return false;
         c.statusIconEnabled = Check(IDC_MED_ICON);
         c.statusIconColor = ComboEnum(IDC_MED_ICONCOLOR, StatusIconColorSource::Spectrum);
-        // 版面
-        if (!StoreLayoutItem(c))
+        // 版面（元素清單在變更時已直接寫入 m_work；這裡只檢查寬度欄位）
+        if (!StoreLayoutItem(c) || !StoreElementWidths(c))
             return false;
-        c.doubleCover = ComboEnum(IDC_LAY_COVER, DoubleCoverPosition::Right);
-        c.doubleLine1 = ComboEnum(IDC_LAY_LINE1, DoubleLineContent::None);
-        c.doubleLine2 = ComboEnum(IDC_LAY_LINE2, DoubleLineContent::None);
         c.sliceGap = ComboEnum(IDC_LAY_GAP, SliceGapMode::Skip);
         // 頻譜
         c.spectrumEnabled = Check(IDC_SPE_ENABLE);
@@ -706,6 +733,15 @@ private:
         const int sel = SelectedPanelElement();
         Enable(IDC_LAY_UP, sel > 0);
         Enable(IDC_LAY_DOWN, sel >= 0 && sel < kPanelElementCount - 1);
+        const bool swidth = sel >= 0 && HasWidthOverride(m_work.panelElements[sel].element);
+        EnableRange(IDC_LAY_SWIDTH_LABEL, IDC_LAY_SWIDTH_UNIT, swidth);
+        const int dsel = SelectedDoubleElement();
+        Enable(IDC_LAY_DUP, dsel > 0);
+        Enable(IDC_LAY_DDOWN, dsel >= 0 && dsel < kDoubleElementCount - 1);
+        EnableRange(IDC_LAY_DPOS_LABEL, IDC_LAY_DPOS, dsel >= 0);
+        const bool dwidth = dsel >= 0 && HasWidthOverride(m_work.doubleElements[dsel].element) &&
+                            m_work.doubleElements[dsel].placement != DoublePlacement::Hidden;
+        EnableRange(IDC_LAY_DWIDTH_LABEL, IDC_LAY_DWIDTH_UNIT, dwidth);
         // 頻譜
         const bool spectrum = Check(IDC_SPE_ENABLE);
         EnableRange(IDC_SPE_BANDS_LABEL, IDC_SPE_PEAKCOLOR_BTN, spectrum);
@@ -731,6 +767,7 @@ private:
         if (m_host.sliceStatus)
             SetText(IDC_LAY_STATUS, m_host.sliceStatus(m_lang));
         UpdatePreview();
+        InvalidateLayoutPreview(); // 媒體可能已變更
     }
 
     // 唯讀多行編輯框：換行要用 \r\n；每秒更新時保留捲動位置
@@ -776,8 +813,21 @@ private:
     }
 
     // ---------------------------------------------------------------------
-    // 媒體面板單行元素（清單 + 上移／下移）
+    // 媒體面板的元素清單：單行（順序 + 開關 + 寬度）與雙行版面（順序 + 位置 + 寬度）
     // ---------------------------------------------------------------------
+    template <class E>
+    std::wstring WidthText(E element, int width) const
+    {
+        if (!HasWidthOverride(element))
+            return {};
+        return width > 0 ? std::to_wstring(width) + L" px" : Str(IDS_WIDTH_DEFAULT, m_lang);
+    }
+
+    static void SetCell(HWND list, int row, int col, const std::wstring& text)
+    {
+        ListView_SetItemText(list, row, col, const_cast<wchar_t*>(text.c_str()));
+    }
+
     void FillPanelList(int select)
     {
         HWND list = Ctl(IDC_LAY_PANEL_LIST);
@@ -797,23 +847,159 @@ private:
             item.pszText = const_cast<wchar_t*>(Str(IDS_ELEM_FIRST + static_cast<int>(slot.element), m_lang).c_str());
             ListView_InsertItem(list, &item);
             ListView_SetCheckState(list, i, slot.enabled ? TRUE : FALSE);
+            SetCell(list, i, 1, WidthText(slot.element, slot.width));
         }
         if (select >= 0)
             ListView_SetItemState(list, select, LVIS_SELECTED | LVIS_FOCUSED, LVIS_SELECTED | LVIS_FOCUSED);
-        AutosizePanelList();
+        AutosizeLists();
         m_loading = was_loading;
     }
 
-    void AutosizePanelList() const
+    void FillDoubleList(int select)
     {
-        if (HWND list = Ctl(IDC_LAY_PANEL_LIST))
-            ListView_SetColumnWidth(list, 0, LVSCW_AUTOSIZE_USEHEADER);
+        HWND list = Ctl(IDC_LAY_DLIST);
+        if (list == nullptr)
+            return;
+        const bool was_loading = m_loading;
+        m_loading = true;
+        if (select < 0)
+            select = SelectedDoubleElement();
+        ListView_DeleteAllItems(list);
+        for (int i = 0; i < kDoubleElementCount; ++i)
+        {
+            LVITEMW item{};
+            item.mask = LVIF_TEXT;
+            item.iItem = i;
+            item.pszText = const_cast<wchar_t*>(L"");
+            ListView_InsertItem(list, &item);
+            UpdateDoubleRow(i);
+        }
+        if (select >= 0)
+            ListView_SetItemState(list, select, LVIS_SELECTED | LVIS_FOCUSED, LVIS_SELECTED | LVIS_FOCUSED);
+        AutosizeLists();
+        m_loading = was_loading;
+    }
+
+    void UpdateDoubleRow(int i) const
+    {
+        HWND list = Ctl(IDC_LAY_DLIST);
+        const DoubleElementSlot& slot = m_work.doubleElements[i];
+        const std::vector<std::wstring> places = SplitComboItems(Str(IDC_LAY_DPOS, m_lang));
+        const auto place = static_cast<size_t>(slot.placement);
+        SetCell(list, i, 0, Str(IDS_DELEM_FIRST + static_cast<int>(slot.element), m_lang));
+        SetCell(list, i, 1, place < places.size() ? places[place] : std::wstring());
+        SetCell(list, i, 2,
+                slot.placement == DoublePlacement::Hidden ? std::wstring() : WidthText(slot.element, slot.width));
+    }
+
+    // 欄寬：名稱欄填滿，寬度欄固定；雙行清單的名稱與位置平分
+    void AutosizeLists() const
+    {
+        auto fit = [](HWND list, int columns)
+        {
+            if (list == nullptr)
+                return;
+            RECT rc{};
+            GetClientRect(list, &rc);
+            const UINT dpi = GetDpiForWindow(list);
+            const int width_col = MulDiv(48, dpi != 0 ? static_cast<int>(dpi) : 96, 96);
+            const int rest = (std::max)(0, static_cast<int>(rc.right - rc.left) - width_col);
+            if (columns == 2)
+            {
+                ListView_SetColumnWidth(list, 0, rest);
+            }
+            else
+            {
+                ListView_SetColumnWidth(list, 0, rest - rest / 2);
+                ListView_SetColumnWidth(list, 1, rest / 2);
+            }
+            ListView_SetColumnWidth(list, columns - 1, width_col);
+        };
+        fit(Ctl(IDC_LAY_PANEL_LIST), 2);
+        fit(Ctl(IDC_LAY_DLIST), 3);
     }
 
     int SelectedPanelElement() const
     {
         HWND list = Ctl(IDC_LAY_PANEL_LIST);
         return list != nullptr ? ListView_GetNextItem(list, -1, LVNI_SELECTED) : -1;
+    }
+
+    int SelectedDoubleElement() const
+    {
+        HWND list = Ctl(IDC_LAY_DLIST);
+        return list != nullptr ? ListView_GetNextItem(list, -1, LVNI_SELECTED) : -1;
+    }
+
+    // 選取的元素 → 寬度欄位與位置下拉選單
+    void LoadElementEditors()
+    {
+        const bool was_loading = m_loading;
+        m_loading = true;
+        const int sel = SelectedPanelElement();
+        SetText(IDC_LAY_SWIDTH, sel >= 0 && HasWidthOverride(m_work.panelElements[sel].element)
+                                    ? std::to_wstring(m_work.panelElements[sel].width)
+                                    : std::wstring());
+        const int dsel = SelectedDoubleElement();
+        if (dsel >= 0)
+        {
+            const DoubleElementSlot& slot = m_work.doubleElements[dsel];
+            SetCombo(IDC_LAY_DPOS, static_cast<int>(slot.placement));
+            SetText(IDC_LAY_DWIDTH, HasWidthOverride(slot.element) ? std::to_wstring(slot.width) : std::wstring());
+        }
+        else
+        {
+            SetCombo(IDC_LAY_DPOS, -1);
+            SetText(IDC_LAY_DWIDTH, {});
+        }
+        m_loading = was_loading;
+    }
+
+    // 寬度欄位：合法時立即寫入 m_work（清單與預覽跟著更新）；不合法的值在「套用」時提示
+    void OnWidthEdited(int id)
+    {
+        const auto v = ParseIntField(Text(id), limits::kElementWidth);
+        if (!v)
+            return;
+        if (id == IDC_LAY_SWIDTH)
+        {
+            const int sel = SelectedPanelElement();
+            if (sel < 0 || !HasWidthOverride(m_work.panelElements[sel].element))
+                return;
+            m_work.panelElements[sel].width = *v;
+            SetCell(Ctl(IDC_LAY_PANEL_LIST), sel, 1, WidthText(m_work.panelElements[sel].element, *v));
+        }
+        else
+        {
+            const int sel = SelectedDoubleElement();
+            if (sel < 0 || !HasWidthOverride(m_work.doubleElements[sel].element))
+                return;
+            m_work.doubleElements[sel].width = *v;
+            UpdateDoubleRow(sel);
+        }
+        InvalidateLayoutPreview();
+    }
+
+    // 「套用」時檢查目前顯示中的寬度欄位
+    bool StoreElementWidths(Config& cfg)
+    {
+        int v = 0;
+        const int sel = SelectedPanelElement();
+        if (sel >= 0 && HasWidthOverride(cfg.panelElements[sel].element))
+        {
+            if (!ReadInt(IDC_LAY_SWIDTH, limits::kElementWidth, v))
+                return false;
+            cfg.panelElements[sel].width = v;
+        }
+        const int dsel = SelectedDoubleElement();
+        if (dsel >= 0 && HasWidthOverride(cfg.doubleElements[dsel].element) &&
+            cfg.doubleElements[dsel].placement != DoublePlacement::Hidden)
+        {
+            if (!ReadInt(IDC_LAY_DWIDTH, limits::kElementWidth, v))
+                return false;
+            cfg.doubleElements[dsel].width = v;
+        }
+        return true;
     }
 
     void OnPanelListChanged(const NMLISTVIEW& nm)
@@ -827,10 +1013,36 @@ private:
             {
                 m_work.panelElements[nm.iItem].enabled = checked;
                 MarkDirty();
+                InvalidateLayoutPreview();
             }
         }
         if ((nm.uNewState ^ nm.uOldState) & LVIS_SELECTED)
+        {
+            LoadElementEditors();
             UpdateEnables();
+        }
+    }
+
+    void OnDoubleListChanged(const NMLISTVIEW& nm)
+    {
+        if (m_loading || !(nm.uChanged & LVIF_STATE) || nm.iItem < 0 || nm.iItem >= kDoubleElementCount)
+            return;
+        if ((nm.uNewState ^ nm.uOldState) & LVIS_SELECTED)
+        {
+            LoadElementEditors();
+            UpdateEnables();
+        }
+    }
+
+    void OnPlacementChanged()
+    {
+        const int sel = SelectedDoubleElement();
+        if (sel < 0)
+            return;
+        m_work.doubleElements[sel].placement = ComboEnum(IDC_LAY_DPOS, DoublePlacement::Hidden);
+        UpdateDoubleRow(sel);
+        LoadElementEditors();
+        InvalidateLayoutPreview();
     }
 
     void MovePanelElement(int delta)
@@ -843,7 +1055,119 @@ private:
         FillPanelList(to);
         MarkDirty();
         UpdateEnables();
+        InvalidateLayoutPreview();
         SetFocus(Ctl(IDC_LAY_PANEL_LIST));
+    }
+
+    void MoveDoubleElement(int delta)
+    {
+        const int from = SelectedDoubleElement();
+        const int to = from + delta;
+        if (from < 0 || to < 0 || to >= kDoubleElementCount)
+            return;
+        std::swap(m_work.doubleElements[from], m_work.doubleElements[to]);
+        FillDoubleList(to);
+        MarkDirty();
+        UpdateEnables();
+        InvalidateLayoutPreview();
+        SetFocus(Ctl(IDC_LAY_DLIST));
+    }
+
+    // ---------------------------------------------------------------------
+    // 版面預覽：以目前的設定實際繪製媒體面板（上：單行；下：雙行），深色背景模擬工作列
+    // ---------------------------------------------------------------------
+    void InvalidateLayoutPreview() const
+    {
+        if (HWND preview = Ctl(IDC_LAY_PREVIEW); preview != nullptr && IsWindowVisible(preview))
+            InvalidateRect(preview, nullptr, FALSE);
+    }
+
+    MediaView PreviewMedia(const Config& cfg) const
+    {
+        MediaView media;
+        media.hasSession = true;
+        media.status = PlaybackState::Playing;
+        std::optional<MediaFieldValues> fields;
+        if (m_host.mediaFields)
+            fields = m_host.mediaFields(cfg, m_lang);
+        if (fields)
+        {
+            // 模板以「媒體資訊」分頁目前的內容展開（尚未套用也能看到效果）
+            media.single = ExpandMediaTemplate(Text(IDC_MED_SINGLE), *fields);
+            media.line1 = ExpandMediaTemplate(Text(IDC_MED_LINE1), *fields);
+            media.line2 = ExpandMediaTemplate(Text(IDC_MED_LINE2), *fields);
+            if (m_host.mediaCover)
+                media.cover = m_host.mediaCover();
+        }
+        else
+        {
+            media.single = Str(IDS_SAMPLE_SINGLE, m_lang);
+            media.line1 = Str(IDS_SAMPLE_LINE1, m_lang);
+            media.line2 = Str(IDS_SAMPLE_LINE2, m_lang);
+        }
+        return media;
+    }
+
+    void DrawLayoutPreview(const DRAWITEMSTRUCT& d)
+    {
+        const RECT rc = d.rcItem;
+        const int w = rc.right - rc.left;
+        const int h = rc.bottom - rc.top;
+        if (w <= 0 || h <= 0 || !m_previewSurface.Ensure(w, h))
+            return;
+        constexpr uint32_t kBackground = 0xFF202020;
+        auto* px = static_cast<uint32_t*>(m_previewSurface.Bits());
+        std::fill_n(px, static_cast<size_t>(w) * h, kBackground);
+        GdiFlush();
+
+        const UINT raw_dpi = GetDpiForWindow(d.hwndItem);
+        const int dpi = raw_dpi != 0 ? static_cast<int>(raw_dpi) : 96;
+        Config cfg = m_work;
+        const MediaView media = PreviewMedia(cfg);
+        SpectrumView spectrum;
+        spectrum.bands = cfg.bands;
+        for (int b = 0; b < cfg.bands && b < kMaxBands; ++b)
+        {
+            spectrum.levels[b] = 0.2f + 0.65f * static_cast<float>(std::fabs(std::sin(b * 0.55 + 0.4)));
+            spectrum.peaks[b] = (std::min)(1.0f, spectrum.levels[b] + 0.1f);
+        }
+
+        const int single_h = ScalePx(kEstimatedItemHeight96, dpi);
+        const int double_h = 2 * single_h;
+        const int gap = (std::max)(0, (h - single_h - double_h) / 3);
+        const int x = ScalePx(4, dpi);
+        int y = gap;
+        for (const bool two_lines : { false, true })
+        {
+            const int item_h = two_lines ? double_h : single_h;
+            cfg.items[Index(ItemKind::MediaPanel)].mode = two_lines ? LayoutMode::Double : LayoutMode::Single;
+            const int item_w = (std::min)(ComputeItemWidthPx(ItemKind::MediaPanel, cfg, item_h, dpi, false, two_lines),
+                                          w - 2 * x);
+            if (item_w > 2 && y + item_h <= h)
+            {
+                ItemDrawInfo info;
+                info.target = DrawTarget::SkinPreview;
+                info.hdc = m_previewSurface.Dc();
+                info.rect = RECT{ x, y, x + item_w, y + item_h };
+                info.textColor = RGB(255, 255, 255);
+                info.dpi = dpi;
+                const RenderInputs in{ .cfg = cfg, .spectrum = spectrum, .media = media, .covers = m_previewCovers };
+                {
+                    PargbCanvas canvas(m_previewScratch, m_previewSurface.Dc(), x, y, item_w, item_h);
+                    if (canvas.Ok())
+                        RenderItem(canvas.Graphics(), ItemKind::MediaPanel, info, in);
+                }
+                // 項目範圍（回報給宿主的寬度）
+                RECT frame{ x - 1, y - 1, x + item_w + 1, y + item_h + 1 };
+                if (HBRUSH brush = CreateSolidBrush(RGB(0x60, 0x60, 0x60)))
+                {
+                    FrameRect(m_previewSurface.Dc(), &frame, brush);
+                    DeleteObject(brush);
+                }
+            }
+            y += item_h + gap;
+        }
+        BitBlt(d.hDC, rc.left, rc.top, w, h, m_previewSurface.Dc(), 0, 0, SRCCOPY);
     }
 
     // ---------------------------------------------------------------------
@@ -948,6 +1272,9 @@ private:
     std::array<HWND, kPageCount> m_pages{};
     std::array<COLORREF, 16> m_customColors{};
     int m_layoutItem{ 0 };
+    DibSurface m_previewSurface;
+    DibSurface m_previewScratch;
+    CoverCache m_previewCovers;
     bool m_loading{ false }; // 程式自己填入控制項時，不把變更通知當成使用者修改
     bool m_dirty{ false };
     bool m_applied{ false };

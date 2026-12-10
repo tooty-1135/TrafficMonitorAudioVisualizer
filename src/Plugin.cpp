@@ -484,6 +484,7 @@ bool AudioVisualizerPlugin::OpenSettings(HWND parent)
         .resolveLanguage = [app](const Config& cfg)
         { return ResolveUiLanguage(cfg.language, app != nullptr ? app->GetLanguageId() : 0); },
         .mediaFields = [this](const Config& cfg, UiLanguage lang) { return CurrentFieldValues(cfg, lang); },
+        .mediaCover = [this] { return m_media.Snapshot()->cover; },
         .infoText = [this](UiLanguage lang) { return SettingsInfoText(lang); },
         .sliceStatus = [this](UiLanguage lang)
         {

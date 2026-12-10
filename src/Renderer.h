@@ -27,8 +27,11 @@ inline constexpr int kCoverSafeMargin96 = 2;
 // 狀態圖示寬度相對於項目高度的比例
 inline constexpr double kStatusIconHeightRatio = 0.5;
 
-// 頻譜實際佔用的寬度（px）：長條數 ×（寬 + 間距）− 間距，不超過總寬度上限
-int SpectrumWidthPx(const Config& cfg, int dpi);
+// 頻譜實際佔用的寬度（px）：長條數 ×（寬 + 間距）− 間距，不超過總寬度上限。
+// widthOverride（96 DPI px，> 0 時）：取代總寬度上限（版面元素的寬度覆寫）。
+int SpectrumWidthPx(const Config& cfg, int dpi, int widthOverride = 0);
+// 文字保留的寬度（px）：widthOverride（96 DPI px，> 0 時）或「文字最大寬度」
+int TextWidthPx(const Config& cfg, int dpi, int widthOverride = 0);
 
 // 閒置時是否不畫頻譜（C.5「收合頻譜」）
 bool SpectrumCollapsed(const Config& cfg, bool idle);

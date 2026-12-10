@@ -11,16 +11,16 @@ IDI_PLUGIN ICON "res/AudioVisualizer.ico"
 // ---------------------------------------------------------------------------
 // 設定視窗（規格第 5 節）。控制項文字在執行期依介面語言從字串表載入（字串 ID = 控制項 ID）。
 // ---------------------------------------------------------------------------
-IDD_OPTIONS DIALOGEX 0, 0, 352, 286
+IDD_OPTIONS DIALOGEX 0, 0, 442, 318
 STYLE DS_SETFONT | DS_MODALFRAME | DS_FIXEDSYS | DS_CENTER | WS_POPUP | WS_CAPTION | WS_SYSMENU
 EXSTYLE WS_EX_CONTROLPARENT
 CAPTION ""
 FONT 9, "Segoe UI", 400, 0, 0x1
 BEGIN
-    CONTROL         "", IDC_TAB, "SysTabControl32", WS_TABSTOP, 7, 7, 338, 250
-    DEFPUSHBUTTON   "", IDOK, 185, 264, 50, 14
-    PUSHBUTTON      "", IDCANCEL, 240, 264, 50, 14
-    PUSHBUTTON      "", IDC_APPLY, 295, 264, 50, 14
+    CONTROL         "", IDC_TAB, "SysTabControl32", WS_TABSTOP, 7, 7, 428, 284
+    DEFPUSHBUTTON   "", IDOK, 275, 297, 50, 14
+    PUSHBUTTON      "", IDCANCEL, 330, 297, 50, 14
+    PUSHBUTTON      "", IDC_APPLY, 385, 297, 50, 14
 END
 
 IDD_PAGE_GENERAL DIALOGEX 0, 0, 330, 232
@@ -80,37 +80,44 @@ BEGIN
     COMBOBOX        IDC_MED_ICONCOLOR, 120, 189, 110, 60, CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP
 END
 
-IDD_PAGE_LAYOUT DIALOGEX 0, 0, 330, 232
+IDD_PAGE_LAYOUT DIALOGEX 0, 0, 420, 266
 STYLE DS_SETFONT | DS_FIXEDSYS | DS_CONTROL | WS_CHILD
 FONT 9, "Segoe UI", 400, 0, 0x1
 BEGIN
     LTEXT           "", IDC_LAY_ITEM_LABEL, 7, 8, 60, 8
     COMBOBOX        IDC_LAY_ITEM, 70, 6, 140, 100, CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP
-    AUTOCHECKBOX    "", IDC_LAY_EXCL, 7, 24, 316, 10, WS_TABSTOP
-    LTEXT           "", IDC_LAY_EXCL_NOTE, 19, 35, 304, 8, SS_NOPREFIX
-    LTEXT           "", IDC_LAY_MODE_LABEL, 7, 51, 60, 8
-    COMBOBOX        IDC_LAY_MODE, 70, 49, 90, 60, CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP
-    LTEXT           "", IDC_LAY_PAD_LABEL, 7, 67, 60, 8
-    EDITTEXT        IDC_LAY_PAD, 70, 65, 30, 12, ES_AUTOHSCROLL
-    LTEXT           "", IDC_LAY_PAD_UNIT, 103, 67, 24, 8
-    LTEXT           "", IDC_LAY_SPACE_LABEL, 130, 67, 50, 8
-    EDITTEXT        IDC_LAY_SPACE, 182, 65, 30, 12, ES_AUTOHSCROLL
-    LTEXT           "", IDC_LAY_SPACE_UNIT, 215, 67, 24, 8
-    GROUPBOX        "", IDC_LAY_PANEL_GROUP, 7, 84, 150, 84
-    CONTROL         "", IDC_LAY_PANEL_LIST, "SysListView32", LVS_REPORT | LVS_SINGLESEL | LVS_SHOWSELALWAYS | LVS_NOCOLUMNHEADER | LVS_NOSORTHEADER | WS_BORDER | WS_TABSTOP, 14, 97, 88, 64
-    PUSHBUTTON      "", IDC_LAY_UP, 106, 97, 44, 14
-    PUSHBUTTON      "", IDC_LAY_DOWN, 106, 115, 44, 14
-    GROUPBOX        "", IDC_LAY_DOUBLE_GROUP, 163, 84, 160, 84
-    LTEXT           "", IDC_LAY_COVER_LABEL, 170, 98, 44, 8
-    COMBOBOX        IDC_LAY_COVER, 216, 96, 100, 60, CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP
-    LTEXT           "", IDC_LAY_LINE1_LABEL, 170, 114, 44, 8
-    COMBOBOX        IDC_LAY_LINE1, 216, 112, 100, 60, CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP
-    LTEXT           "", IDC_LAY_LINE2_LABEL, 170, 130, 44, 8
-    COMBOBOX        IDC_LAY_LINE2, 216, 128, 100, 60, CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP
-    LTEXT           "", IDC_LAY_GAP_LABEL, 170, 146, 44, 8
-    COMBOBOX        IDC_LAY_GAP, 216, 144, 100, 60, CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP
-    LTEXT           "", IDC_LAY_STATUS, 7, 174, 316, 18, SS_NOPREFIX
-    LTEXT           "", IDC_LAY_HELP, 7, 196, 316, 34, SS_NOPREFIX
+    AUTOCHECKBOX    "", IDC_LAY_EXCL, 7, 23, 406, 10, WS_TABSTOP
+    LTEXT           "", IDC_LAY_EXCL_NOTE, 19, 34, 394, 8, SS_NOPREFIX
+    LTEXT           "", IDC_LAY_MODE_LABEL, 7, 50, 60, 8
+    COMBOBOX        IDC_LAY_MODE, 70, 48, 90, 60, CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP
+    LTEXT           "", IDC_LAY_PAD_LABEL, 175, 50, 50, 8
+    EDITTEXT        IDC_LAY_PAD, 227, 48, 30, 12, ES_AUTOHSCROLL
+    LTEXT           "", IDC_LAY_PAD_UNIT, 260, 50, 14, 8
+    LTEXT           "", IDC_LAY_SPACE_LABEL, 282, 50, 50, 8
+    EDITTEXT        IDC_LAY_SPACE, 334, 48, 30, 12, ES_AUTOHSCROLL
+    LTEXT           "", IDC_LAY_SPACE_UNIT, 367, 50, 14, 8
+    GROUPBOX        "", IDC_LAY_PANEL_GROUP, 7, 66, 158, 92
+    CONTROL         "", IDC_LAY_PANEL_LIST, "SysListView32", LVS_REPORT | LVS_SINGLESEL | LVS_SHOWSELALWAYS | LVS_NOCOLUMNHEADER | LVS_NOSORTHEADER | WS_BORDER | WS_TABSTOP, 14, 78, 100, 50
+    PUSHBUTTON      "", IDC_LAY_UP, 118, 78, 40, 14
+    PUSHBUTTON      "", IDC_LAY_DOWN, 118, 96, 40, 14
+    LTEXT           "", IDC_LAY_SWIDTH_LABEL, 14, 136, 70, 8
+    EDITTEXT        IDC_LAY_SWIDTH, 86, 134, 28, 12, ES_AUTOHSCROLL | ES_NUMBER
+    LTEXT           "", IDC_LAY_SWIDTH_UNIT, 117, 136, 40, 8
+    GROUPBOX        "", IDC_LAY_DOUBLE_GROUP, 171, 66, 242, 92
+    CONTROL         "", IDC_LAY_DLIST, "SysListView32", LVS_REPORT | LVS_SINGLESEL | LVS_SHOWSELALWAYS | LVS_NOCOLUMNHEADER | LVS_NOSORTHEADER | WS_BORDER | WS_TABSTOP, 178, 78, 130, 60
+    PUSHBUTTON      "", IDC_LAY_DUP, 312, 78, 46, 14
+    PUSHBUTTON      "", IDC_LAY_DDOWN, 360, 78, 46, 14
+    LTEXT           "", IDC_LAY_DPOS_LABEL, 312, 98, 94, 8
+    COMBOBOX        IDC_LAY_DPOS, 312, 108, 94, 80, CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP
+    LTEXT           "", IDC_LAY_DWIDTH_LABEL, 312, 126, 94, 8
+    EDITTEXT        IDC_LAY_DWIDTH, 312, 136, 30, 12, ES_AUTOHSCROLL | ES_NUMBER
+    LTEXT           "", IDC_LAY_DWIDTH_UNIT, 345, 138, 40, 8
+    LTEXT           "", IDC_LAY_GAP_LABEL, 178, 144, 50, 8
+    COMBOBOX        IDC_LAY_GAP, 230, 142, 78, 60, CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP
+    GROUPBOX        "", IDC_LAY_PREVIEW_GROUP, 7, 162, 406, 56
+    CONTROL         "", IDC_LAY_PREVIEW, "Static", SS_OWNERDRAW, 14, 174, 392, 38
+    LTEXT           "", IDC_LAY_STATUS, 7, 222, 406, 16, SS_NOPREFIX
+    LTEXT           "", IDC_LAY_HELP, 7, 240, 406, 24, SS_NOPREFIX
 END
 
 IDD_PAGE_SPECTRUM DIALOGEX 0, 0, 330, 232
@@ -268,6 +275,15 @@ BEGIN
     IDS_ELEM_ICON               "狀態圖示"
     IDS_ELEM_TEXT               "文字"
     IDS_ELEM_SPECTRUM           "頻譜"
+    IDS_DELEM_FIRST             "封面"
+    1082                        "狀態圖示"
+    1083                        "第一行模板"
+    1084                        "第二行模板"
+    1085                        "頻譜"
+    IDS_WIDTH_DEFAULT           "預設"
+    IDS_SAMPLE_SINGLE           "標題 - 演出者"
+    IDS_SAMPLE_LINE1            "標題"
+    IDS_SAMPLE_LINE2            "演出者 - 專輯"
     IDS_EXCL_API8               "變更後最多 1 秒生效。"
     IDS_EXCL_LEGACY             "需要 API 8 的 TrafficMonitor；1.86 請改用切片組（雙行面板・上片／下片）。"
     IDS_EXCL_SLICE              "切片固定不獨佔，由上下兩片組成雙行。"
@@ -333,15 +349,18 @@ BEGIN
     IDC_LAY_PANEL_GROUP         "媒體面板・單行元素"
     IDC_LAY_UP                  "上移"
     IDC_LAY_DOWN                "下移"
+    IDC_LAY_SWIDTH_LABEL        "寬度（0 = 預設）："
+    IDC_LAY_SWIDTH_UNIT         "px"
     IDC_LAY_DOUBLE_GROUP        "雙行版面（媒體面板與切片共用）"
-    IDC_LAY_COVER_LABEL         "封面："
-    IDC_LAY_COVER               "不顯示|左側跨兩行|右側跨兩行"
-    IDC_LAY_LINE1_LABEL         "第一行："
-    IDC_LAY_LINE1               "狀態圖示 + 第一行模板|第二行模板|頻譜|無"
-    IDC_LAY_LINE2_LABEL         "第二行："
-    IDC_LAY_LINE2               "狀態圖示 + 第一行模板|第二行模板|頻譜|無"
+    IDC_LAY_DUP                 "上移"
+    IDC_LAY_DDOWN               "下移"
+    IDC_LAY_DPOS_LABEL          "位置："
+    IDC_LAY_DPOS                "第一行|第二行|左側跨兩行|右側跨兩行|不顯示"
+    IDC_LAY_DWIDTH_LABEL        "寬度（0 = 預設）："
+    IDC_LAY_DWIDTH_UNIT         "px"
     IDC_LAY_GAP_LABEL           "切片間隙："
     IDC_LAY_GAP                 "保留間隙|跳過間隙"
+    IDC_LAY_PREVIEW_GROUP       "預覽（上：單行；下：雙行）"
     IDC_LAY_HELP                "工作列雙行：在 TrafficMonitor「任務欄設定 → 顯示項目」中，讓「雙行面板・上片」排在上行、「雙行面板・下片」緊接在後。主視窗：在皮膚的 layout_l 與 layout_s 中把兩片上下對齊擺放。版面模式只對媒體面板與媒體資訊有效。"
     IDC_SPE_ENABLE              "顯示頻譜"
     IDC_SPE_BANDS_LABEL         "長條數："
@@ -444,6 +463,15 @@ BEGIN
     IDS_ELEM_ICON               "Status icon"
     IDS_ELEM_TEXT               "Text"
     IDS_ELEM_SPECTRUM           "Spectrum"
+    IDS_DELEM_FIRST             "Cover"
+    1082                        "Status icon"
+    1083                        "Line 1 text"
+    1084                        "Line 2 text"
+    1085                        "Spectrum"
+    IDS_WIDTH_DEFAULT           "Default"
+    IDS_SAMPLE_SINGLE           "Title - Artist"
+    IDS_SAMPLE_LINE1            "Title"
+    IDS_SAMPLE_LINE2            "Artist - Album"
     IDS_EXCL_API8               "Takes effect within 1 second."
     IDS_EXCL_LEGACY             "Requires an API 8 TrafficMonitor; on 1.86 use the slice pair (Two-Line Panel Top / Bottom)."
     IDS_EXCL_SLICE              "Slices never take a column alone; the top and bottom slices form the two lines."
@@ -509,13 +537,16 @@ BEGIN
     IDC_LAY_PANEL_GROUP         "Media Panel, single line"
     IDC_LAY_UP                  "Up"
     IDC_LAY_DOWN                "Down"
+    IDC_LAY_SWIDTH_LABEL        "Width (0 = default):"
+    IDC_LAY_SWIDTH_UNIT         "px"
     IDC_LAY_DOUBLE_GROUP        "Two-line layout (panel and slices)"
-    IDC_LAY_COVER_LABEL         "Cover:"
-    IDC_LAY_COVER               "Hidden|Left, both rows|Right, both rows"
-    IDC_LAY_LINE1_LABEL         "Line 1:"
-    IDC_LAY_LINE1               "Status icon + line 1 template|Line 2 template|Spectrum|Nothing"
-    IDC_LAY_LINE2_LABEL         "Line 2:"
-    IDC_LAY_LINE2               "Status icon + line 1 template|Line 2 template|Spectrum|Nothing"
+    IDC_LAY_DUP                 "Up"
+    IDC_LAY_DDOWN               "Down"
+    IDC_LAY_DPOS_LABEL          "Position:"
+    IDC_LAY_DPOS                "Row 1|Row 2|Left, 2 rows|Right, 2 rows|Hidden"
+    IDC_LAY_DWIDTH_LABEL        "Width (0 = default):"
+    IDC_LAY_DWIDTH_UNIT         "px"
+    IDC_LAY_PREVIEW_GROUP       "Preview (top: one line; bottom: two lines)"
     IDC_LAY_GAP_LABEL           "Slice gap:"
     IDC_LAY_GAP                 "Keep gap|Skip gap"
     IDC_LAY_HELP                "Taskbar two lines: in TrafficMonitor's Taskbar Settings > Display Items, put Two-Line Panel (Top) on the upper row with Two-Line Panel (Bottom) right after it. Main window: place both slices aligned one above the other in the skin's layout_l and layout_s. Layout mode applies only to Media Panel and Media Info."
