@@ -262,6 +262,8 @@ AudioCapture::SessionEnd AudioCapture::RunSession(IMMDeviceEnumerator* enumerato
 
     const HANDLE handles[] = { m_stopEvent.get(), m_deviceEvent.get(), m_audioEvent.get() };
     std::vector<float> mono;
+    std::vector<float> left;
+    std::vector<float> right;
     mono.reserve(4096);
     double last_feed = NowMs();
 
@@ -291,12 +293,17 @@ AudioCapture::SessionEnd AudioCapture::RunSession(IMMDeviceEnumerator* enumerato
                 hr = capture->GetBuffer(&data, &frames, &flags, nullptr, nullptr);
                 if (FAILED(hr))
                     break;
-                DownmixToMono((flags & AUDCLNT_BUFFERFLAGS_SILENT) != 0 ? nullptr : data, frames, *format, mono);
+                const BYTE* samples = (flags & AUDCLNT_BUFFERFLAGS_SILENT) != 0 ? nullptr : data;
+                DownmixToMono(samples, frames, *format, mono);
+                const bool stereo = params.NeedsStereo();
+                if (stereo)
+                    ExtractStereo(samples, frames, *format, left, right);
                 hr = capture->ReleaseBuffer(frames);
                 if (frames > 0)
                 {
                     const double now = NowMs();
-                    m_pipeline.OnSamples(mono.data(), frames, params, now);
+                    m_pipeline.OnSamples(mono.data(), stereo ? left.data() : nullptr, stereo ? right.data() : nullptr,
+                                         frames, params, now);
                     last_feed = now;
                 }
                 if (FAILED(hr))

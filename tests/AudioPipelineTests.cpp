@@ -2,7 +2,9 @@
 
 #include "AudioPipeline.h"
 
+#include <algorithm>
 #include <cmath>
+#include <cstdint>
 #include <cstring>
 #include <numbers>
 #include <vector>
@@ -168,4 +170,139 @@ TEST_CASE("AudioPipeline: settings map to parameters")
     CHECK(p.silenceThresholdDb == -50.0);
     CHECK(p.idleCondition == IdleCondition::Both);
     CHECK(!p.mediaPlaying);
+}
+
+TEST_CASE("AudioPipeline: stereo extraction takes the first two channels")
+{
+    // 16-bit、4 聲道：L = 0.5、R = −0.25，其餘聲道不影響
+    std::vector<std::int16_t> pcm;
+    for (int f = 0; f < 3; ++f)
+        pcm.insert(pcm.end(), { 16384, -8192, 32000, 32000 });
+    AudioFormatDesc fmt{ SampleFormat::Int16, 4, 8, 48000 };
+    std::vector<float> left, right;
+    ExtractStereo(reinterpret_cast<const BYTE*>(pcm.data()), 3, fmt, left, right);
+    CHECK(left.size() == 3 && right.size() == 3);
+    CHECK(Near(left[2], 0.5, 1e-6));
+    CHECK(Near(right[2], -0.25, 1e-6));
+    // 單聲道：左右相同；靜音：全為 0
+    AudioFormatDesc mono{ SampleFormat::Int16, 1, 2, 48000 };
+    ExtractStereo(reinterpret_cast<const BYTE*>(pcm.data()), 2, mono, left, right);
+    CHECK(left[1] == right[1]);
+    ExtractStereo(nullptr, 2, fmt, left, right);
+    CHECK(left[0] == 0.0f && right[1] == 0.0f);
+}
+
+TEST_CASE("AudioPipeline: split channels are analysed separately")
+{
+    SpectrumBuffer buf;
+    AudioPipeline pipe(buf, [] {});
+    pipe.SetSampleRate(48000.0);
+    PipelineParams params;
+    params.channels = ChannelLayout::TopBottom;
+    const auto s = Sine(1000.0, 0.5, 480);
+    const std::vector<float> silence(480, 0.0f);
+    std::vector<float> mono(480);
+    for (std::size_t i = 0; i < mono.size(); ++i)
+        mono[i] = s[i] / 2.0f;
+    double t = 0.0;
+    for (int i = 0; i < 20; ++i, t += 10.0)
+        pipe.OnSamples(mono.data(), s.data(), silence.data(), 480, params, t);
+    const SpectrumView v = buf.Sample(t);
+    CHECK(v.channels == 2);
+    float left = 0.0f, right = 0.0f;
+    for (int b = 0; b < v.bands; ++b)
+    {
+        left = (std::max)(left, v.levels[b]);
+        right = (std::max)(right, v.rightLevels[b]);
+    }
+    CHECK(left > 0.5f);
+    CHECK(right == 0.0f);
+    CHECK(buf.Active());
+
+    // 混合：只有一個聲道
+    params.channels = ChannelLayout::Mix;
+    pipe.OnSamples(mono.data(), s.data(), silence.data(), 480, params, t);
+    CHECK(buf.Sample(t).channels == 1);
+}
+
+TEST_CASE("AudioPipeline: waveform is aligned to a rising zero crossing and scaled by gain")
+{
+    SpectrumBuffer buf;
+    AudioPipeline pipe(buf, [] {});
+    pipe.SetSampleRate(48000.0);
+    PipelineParams params;
+    params.style = SpectrumStyle::Waveform;
+    params.waveMs = 10; // 480 個樣本 → 256 點
+    // 1 kHz（週期 48 個樣本），每次送入的長度不是週期的整數倍
+    std::vector<float> s(100000);
+    for (std::size_t i = 0; i < s.size(); ++i)
+        s[i] = static_cast<float>(0.5 * std::sin(2.0 * std::numbers::pi * 1000.0 * i / 48000.0 + 1.0));
+    double t = 0.0;
+    std::size_t pos = 0;
+    for (int i = 0; i < 30; ++i, t += 10.0)
+    {
+        pipe.OnSamples(s.data() + pos, 490, params, t);
+        pos += 490;
+    }
+    SpectrumView v = buf.Sample(t);
+    CHECK(v.wave.points == kWavePoints);
+    CHECK(v.wave.channels == 1);
+    CHECK(std::fabs(v.wave.samples[0][0]) < 0.1f);          // 從零點開始
+    CHECK(v.wave.samples[0][5] > v.wave.samples[0][0]);      // 上升
+    float peak = 0.0f;
+    for (int p = 0; p < v.wave.points; ++p)
+        peak = (std::max)(peak, std::fabs(v.wave.samples[0][p]));
+    CHECK(Near(peak, 0.5, 0.02));
+    CHECK(buf.Active());
+
+    // 增益 3：截斷到 1
+    params.analyzer.gain = 3.0;
+    pipe.OnSamples(s.data() + pos, 490, params, t);
+    v = buf.Sample(t);
+    peak = 0.0f;
+    for (int p = 0; p < v.wave.points; ++p)
+        peak = (std::max)(peak, std::fabs(v.wave.samples[0][p]));
+    CHECK(peak == 1.0f);
+
+    // 左右分開：兩個聲道
+    params.channels = ChannelLayout::LeftRight;
+    pipe.OnSamples(s.data(), s.data(), nullptr, 490, params, t + 10.0);
+    CHECK(buf.Sample(t + 10.0).wave.channels == 2);
+}
+
+TEST_CASE("AudioPipeline: spectrogram keeps animating until the history scrolls out")
+{
+    SpectrumBuffer buf;
+    AudioPipeline pipe(buf, [] {});
+    pipe.SetSampleRate(48000.0);
+    PipelineParams params;
+    params.style = SpectrumStyle::Spectrogram;
+    params.spectrogramMs = 3000.0;
+    params.idleDelayMs = 30000.0;
+    const auto s = Sine(1000.0, 0.5, 480);
+    double t = 0.0;
+    for (int i = 0; i < 10; ++i, t += 10.0)
+        pipe.OnSamples(s.data(), s.size(), params, t);
+    // 靜音：長條與峰值點歸零後（頻譜本身已靜止），歷史還在畫面上，仍需要重繪
+    auto still = [&]
+    {
+        const SpectrumView v = buf.Sample(t + 1000.0);
+        for (int b = 0; b < v.bands; ++b)
+            if (v.levels[b] > 0.0f || v.peaks[b] > 0.0f)
+                return false;
+        return true;
+    };
+    int guard = 0;
+    while (!still() && ++guard < 200)
+    {
+        pipe.OnSilence(50.0, params, t);
+        t += 50.0;
+    }
+    CHECK(guard < 200);
+    pipe.OnSilence(50.0, params, t);
+    CHECK(buf.Active());
+    // 時間範圍（3 秒）過後停止
+    for (int i = 0; i < 62; ++i, t += 50.0)
+        pipe.OnSilence(50.0, params, t);
+    CHECK(!buf.Active());
 }

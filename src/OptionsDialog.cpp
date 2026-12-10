@@ -13,6 +13,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <span>
 #include <vector>
 
 namespace av
@@ -42,7 +43,8 @@ int PageOfControl(int id)
     case 20: return kGeneral;
     case 21: return kMedia;
     case 22: return kLayout;
-    case 23: return kSpectrum;
+    case 23:
+    case 25: return kSpectrum; // 25xx：頻譜分頁的第二段 ID
     case 24: return kIdle;
     default: return -1;
     }
@@ -70,6 +72,33 @@ constexpr InsertButton kInsertButtons[]{
     { IDC_MED_LINE1_INS, IDC_MED_LINE1 },
     { IDC_MED_LINE2_INS, IDC_MED_LINE2 },
 };
+
+// 依「顯示種類」顯示的控制項（其他種類的控制項隱藏）
+constexpr int kBarsControls[]{
+    IDC_SPE_BARW_LABEL,    IDC_SPE_BARW,    IDC_SPE_BARW_UNIT,    IDC_SPE_BARGAP_LABEL, IDC_SPE_BARGAP,
+    IDC_SPE_BARGAP_UNIT,   IDC_SPE_RADIUS_LABEL, IDC_SPE_RADIUS, IDC_SPE_RADIUS_UNIT, IDC_SPE_MINBAR_LABEL,
+    IDC_SPE_MINBAR,        IDC_SPE_MINBAR_UNIT, IDC_SPE_MIRROR_LABEL, IDC_SPE_MIRROR, IDC_SPE_PEAKAVG_LABEL,
+    IDC_SPE_PEAKAVG,       IDC_SPE_PEAKAVG_UNIT, IDC_SPE_LED,      IDC_SPE_LEDH_LABEL,  IDC_SPE_LEDH,
+    IDC_SPE_LEDH_UNIT,     IDC_SPE_LEDGAP_LABEL, IDC_SPE_LEDGAP,  IDC_SPE_LEDGAP_UNIT,
+};
+constexpr int kLineControls[]{
+    IDC_SPE_LINEW_LABEL, IDC_SPE_LINEW,      IDC_SPE_LINEW_UNIT, IDC_SPE_SMOOTH_LABEL, IDC_SPE_SMOOTH,
+    IDC_SPE_LINEMIRROR,  IDC_SPE_FILL_LABEL, IDC_SPE_FILL,       IDC_SPE_FILLA_LABEL,  IDC_SPE_FILLA,
+    IDC_SPE_FILLA_UNIT,
+};
+constexpr int kSpectrogramControls[]{
+    IDC_SPE_SGSEC_LABEL, IDC_SPE_SGSEC,      IDC_SPE_SGSEC_UNIT, IDC_SPE_SGCOLOR_LABEL, IDC_SPE_SGCOLOR,
+    IDC_SPE_GAMMA_LABEL, IDC_SPE_GAMMA,      IDC_SPE_GAMMA_UNIT, IDC_SPE_SGBG_LABEL,    IDC_SPE_SGBG,
+};
+constexpr int kWaveformControls[]{
+    IDC_SPE_WAVEW_LABEL, IDC_SPE_WAVEW,      IDC_SPE_WAVEW_UNIT,  IDC_SPE_WAVEMS_LABEL, IDC_SPE_WAVEMS,
+    IDC_SPE_WAVEMS_UNIT, IDC_SPE_WAVEFILL,   IDC_SPE_WAVEFA_LABEL, IDC_SPE_WAVEFA,      IDC_SPE_WAVEFA_UNIT,
+};
+// 頻譜分頁中所有可停用的控制項（「顯示頻譜」以外）
+constexpr int kSpectrumFirstId = IDC_SPE_BANDS_LABEL;
+constexpr int kSpectrumLastId = IDC_SPE_PEAKCOLOR_BTN;
+constexpr int kSpectrumFirstId2 = IDC_SPE_STYLE_LABEL;
+constexpr int kSpectrumLastId2 = IDC_SPE_WAVEFA_UNIT;
 
 constexpr int kPlaceholderCount = 10; // IDS_PH_FIRST … IDS_PH_FIRST + 9
 constexpr UINT kMenuSection = 100;
@@ -266,6 +295,8 @@ private:
                 SwitchLayoutItem();
             else
                 MarkDirty();
+            if (id == IDC_SPE_STYLE)
+                ShowStyleControls();
             if (id == IDC_LAY_DPOS)
                 OnPlacementChanged();
             UpdateEnables();
@@ -396,7 +427,26 @@ private:
         FillPanelList(-1);
         FillDoubleList(-1);
         LoadElementEditors();
+        ShowStyleControls();
         m_loading = was_loading;
+    }
+
+    // 頻譜分頁：只顯示目前「顯示種類」的設定，群組標題跟著換
+    void ShowStyleControls()
+    {
+        const int style = std::clamp(Combo(IDC_SPE_STYLE), 0, static_cast<int>(SpectrumStyle::Waveform));
+        auto show = [&](std::span<const int> ids, SpectrumStyle s)
+        {
+            for (int id : ids)
+                ShowWindow(Ctl(id), style == static_cast<int>(s) ? SW_SHOWNA : SW_HIDE);
+        };
+        show(kBarsControls, SpectrumStyle::Bars);
+        show(kLineControls, SpectrumStyle::Line);
+        show(kSpectrogramControls, SpectrumStyle::Spectrogram);
+        show(kWaveformControls, SpectrumStyle::Waveform);
+        const std::vector<std::wstring> titles = SplitComboItems(Str(IDC_SPE_KIND_GROUP, m_lang));
+        if (style < static_cast<int>(titles.size()))
+            SetText(IDC_SPE_KIND_GROUP, titles[static_cast<size_t>(style)]);
     }
 
     static void FillCombo(HWND combo, const std::vector<std::wstring>& items)
@@ -556,6 +606,32 @@ private:
         SetDouble(IDC_SPE_FALL, c.peakFallSpeed);
         SetCombo(IDC_SPE_COLORMODE, static_cast<int>(c.colorMode));
         SetCombo(IDC_SPE_PEAKCOLOR, static_cast<int>(c.peakColorMode));
+        SetCombo(IDC_SPE_STYLE, static_cast<int>(c.style));
+        SetDouble(IDC_SPE_MAXDB, c.maxDb);
+        SetInt(IDC_SPE_MINFREQ, c.minFreqHz);
+        SetInt(IDC_SPE_MAXFREQ, c.maxFreqHz);
+        SetCombo(IDC_SPE_SCALE, static_cast<int>(c.freqScale));
+        SetCombo(IDC_SPE_CHANNELS, static_cast<int>(c.channels));
+        SetCombo(IDC_SPE_MIRROR, static_cast<int>(c.barMirror));
+        SetInt(IDC_SPE_PEAKAVG, c.peakAverage);
+        SetCheck(IDC_SPE_LED, c.ledEnabled);
+        SetInt(IDC_SPE_LEDH, c.ledHeight);
+        SetInt(IDC_SPE_LEDGAP, c.ledGap);
+        SetInt(IDC_SPE_MINBAR, c.minBarHeight);
+        SetDouble(IDC_SPE_LINEW, c.lineWidth);
+        SetCombo(IDC_SPE_SMOOTH, c.lineSmooth ? 1 : 0);
+        SetCheck(IDC_SPE_LINEMIRROR, c.lineMirror);
+        SetCombo(IDC_SPE_FILL, static_cast<int>(c.lineFill));
+        SetInt(IDC_SPE_FILLA, c.lineFillAlpha);
+        SetDouble(IDC_SPE_SGSEC, c.spectrogramSeconds);
+        SetCombo(IDC_SPE_SGCOLOR, static_cast<int>(c.spectrogramColors));
+        SetDouble(IDC_SPE_GAMMA, c.spectrogramGamma);
+        SetCombo(IDC_SPE_SGBG, static_cast<int>(c.spectrogramBackground));
+        SetDouble(IDC_SPE_WAVEW, c.waveLineWidth);
+        SetInt(IDC_SPE_WAVEMS, c.waveMs);
+        SetCheck(IDC_SPE_WAVEFILL, c.waveFill);
+        SetInt(IDC_SPE_WAVEFA, c.waveFillAlpha);
+        ShowStyleControls();
         // 閒置
         SetCombo(IDC_IDL_COND, static_cast<int>(c.idleCondition));
         SetDouble(IDC_IDL_THRESH, c.silenceThresholdDb);
@@ -663,6 +739,40 @@ private:
             return false;
         c.colorMode = ComboEnum(IDC_SPE_COLORMODE, SpectrumColorMode::FollowText);
         c.peakColorMode = ComboEnum(IDC_SPE_PEAKCOLOR, PeakColorMode::Custom);
+        c.style = ComboEnum(IDC_SPE_STYLE, SpectrumStyle::Waveform);
+        if (!ReadDouble(IDC_SPE_MAXDB, limits::kMaxDb, c.maxDb) ||
+            !ReadInt(IDC_SPE_MINFREQ, limits::kMinFreqHz, c.minFreqHz) ||
+            !ReadInt(IDC_SPE_MAXFREQ, limits::kMaxFreqHz, c.maxFreqHz))
+            return false;
+        if (c.maxFreqHz < 2 * c.minFreqHz)
+        {
+            // 最高頻率至少是最低頻率的兩倍
+            ReportInvalid(IDC_SPE_MAXFREQ, std::to_wstring((std::max)(2 * c.minFreqHz, limits::kMaxFreqHz.lo)),
+                          std::to_wstring(limits::kMaxFreqHz.hi));
+            return false;
+        }
+        c.freqScale = ComboEnum(IDC_SPE_SCALE, FreqScale::Linear);
+        c.channels = ComboEnum(IDC_SPE_CHANNELS, ChannelLayout::LeftRight);
+        c.barMirror = ComboEnum(IDC_SPE_MIRROR, BarMirror::Horizontal);
+        c.ledEnabled = Check(IDC_SPE_LED);
+        if (!ReadInt(IDC_SPE_PEAKAVG, limits::kPeakAverage, c.peakAverage) ||
+            !ReadInt(IDC_SPE_LEDH, limits::kLedHeight, c.ledHeight) ||
+            !ReadInt(IDC_SPE_LEDGAP, limits::kLedGap, c.ledGap) ||
+            !ReadInt(IDC_SPE_MINBAR, limits::kMinBarHeight, c.minBarHeight) ||
+            !ReadDouble(IDC_SPE_LINEW, limits::kLineWidth, c.lineWidth) ||
+            !ReadInt(IDC_SPE_FILLA, limits::kFillAlpha, c.lineFillAlpha) ||
+            !ReadDouble(IDC_SPE_SGSEC, limits::kSpectrogramSeconds, c.spectrogramSeconds) ||
+            !ReadDouble(IDC_SPE_GAMMA, limits::kSpectrogramGamma, c.spectrogramGamma) ||
+            !ReadDouble(IDC_SPE_WAVEW, limits::kLineWidth, c.waveLineWidth) ||
+            !ReadInt(IDC_SPE_WAVEMS, limits::kWaveMs, c.waveMs) ||
+            !ReadInt(IDC_SPE_WAVEFA, limits::kFillAlpha, c.waveFillAlpha))
+            return false;
+        c.lineSmooth = Combo(IDC_SPE_SMOOTH) == 1;
+        c.lineMirror = Check(IDC_SPE_LINEMIRROR);
+        c.lineFill = ComboEnum(IDC_SPE_FILL, LineFill::Gradient);
+        c.spectrogramColors = ComboEnum(IDC_SPE_SGCOLOR, SpectrogramColors::Spectrum);
+        c.spectrogramBackground = ComboEnum(IDC_SPE_SGBG, SpectrogramBackground::Opaque);
+        c.waveFill = Check(IDC_SPE_WAVEFILL);
         // 閒置
         c.idleCondition = ComboEnum(IDC_IDL_COND, IdleCondition::Both);
         if (!ReadDouble(IDC_IDL_THRESH, limits::kSilenceThresholdDb, c.silenceThresholdDb) ||
@@ -744,16 +854,36 @@ private:
         EnableRange(IDC_LAY_DWIDTH_LABEL, IDC_LAY_DWIDTH_UNIT, dwidth);
         // 頻譜
         const bool spectrum = Check(IDC_SPE_ENABLE);
-        EnableRange(IDC_SPE_BANDS_LABEL, IDC_SPE_PEAKCOLOR_BTN, spectrum);
-        const bool peak = spectrum && Check(IDC_SPE_PEAK);
+        EnableRange(kSpectrumFirstId, kSpectrumLastId, spectrum);
+        EnableRange(kSpectrumFirstId2, kSpectrumLastId2, spectrum);
+        const auto style = static_cast<SpectrumStyle>(Combo(IDC_SPE_STYLE));
+        const bool bars = style == SpectrumStyle::Bars;
+        const bool line = style == SpectrumStyle::Line;
+        const bool waveform = style == SpectrumStyle::Waveform;
+        // 示波器不做頻譜分析：頻段、dB 範圍、平滑與頻率範圍都用不到
+        const bool analysis = spectrum && !waveform;
+        EnableRange(IDC_SPE_BANDS_LABEL, IDC_SPE_BANDS_UNIT, analysis);
+        EnableRange(IDC_SPE_FLOOR_LABEL, IDC_SPE_DECAY_UNIT, analysis);
+        EnableRange(IDC_SPE_BANDVALUE_LABEL, IDC_SPE_BANDVALUE, analysis);
+        EnableRange(IDC_SPE_MAXDB_LABEL, IDC_SPE_SCALE, analysis);
+        // 峰值只有長條（峰值點）與線條（峰值線）會畫
+        const bool peak_style = spectrum && (bars || line);
+        Enable(IDC_SPE_PEAK, peak_style);
+        const bool peak = peak_style && Check(IDC_SPE_PEAK);
         EnableRange(IDC_SPE_HOLD_LABEL, IDC_SPE_FALL_UNIT, peak);
         EnableRange(IDC_SPE_PEAKCOLOR_LABEL, IDC_SPE_PEAKCOLOR, peak);
         Enable(IDC_SPE_PEAKCOLOR_BTN, peak && Combo(IDC_SPE_PEAKCOLOR) == static_cast<int>(PeakColorMode::Custom));
+        EnableRange(IDC_SPE_PEAKAVG_LABEL, IDC_SPE_PEAKAVG_UNIT, peak && bars);
         const int mode = Combo(IDC_SPE_COLORMODE);
         const bool solid = spectrum && mode == static_cast<int>(SpectrumColorMode::Solid);
         const bool gradient = spectrum && mode == static_cast<int>(SpectrumColorMode::Gradient);
         EnableRange(IDC_SPE_SOLID_LABEL, IDC_SPE_SOLID_BTN, solid);
         EnableRange(IDC_SPE_BOTTOM_LABEL, IDC_SPE_TOP_BTN, gradient);
+        // 各種類自己的設定
+        EnableRange(IDC_SPE_LEDH_LABEL, IDC_SPE_LEDGAP_UNIT, spectrum && Check(IDC_SPE_LED));
+        EnableRange(IDC_SPE_FILLA_LABEL, IDC_SPE_FILLA_UNIT,
+                    spectrum && Combo(IDC_SPE_FILL) != static_cast<int>(LineFill::None));
+        EnableRange(IDC_SPE_WAVEFA_LABEL, IDC_SPE_WAVEFA_UNIT, spectrum && Check(IDC_SPE_WAVEFILL));
         // 閒置
         EnableRange(IDC_IDL_THRESH_LABEL, IDC_IDL_THRESH_UNIT,
                     Combo(IDC_IDL_COND) != static_cast<int>(IdleCondition::NoMedia));

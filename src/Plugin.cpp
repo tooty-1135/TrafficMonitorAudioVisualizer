@@ -430,6 +430,10 @@ void AudioVisualizerPlugin::DrawItem(VisualizerItem& item, HDC hdc, int x, int y
         // 皮膚預覽畫靜態內容：不捲動、不更新主視窗的跑馬燈狀態
         .marquees = info.target != DrawTarget::SkinPreview ? &m_marquees : nullptr,
         .slice = slice ? &*slice : nullptr,
+        // 皮膚預覽是靜態畫面，不保留頻譜圖的歷史
+        .spectrogram = info.target != DrawTarget::SkinPreview
+                           ? &m_spectrograms[Index(info.target)][Index(item.Kind())]
+                           : nullptr,
     };
     const RenderResult result = RenderItem(canvas.Graphics(), item.Kind(), info, inputs);
 

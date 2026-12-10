@@ -29,6 +29,14 @@ enum class SpectrumColorMode { Solid, Gradient, FollowText };
 enum class PeakColorMode { TopColor, Custom };
 enum class IdleCondition { Silence, NoMedia, Both };
 enum class IdleBehavior { Baseline, Collapse, Hide };
+// 頻譜的顯示種類與各種類的選項
+enum class SpectrumStyle { Bars, Line, Spectrogram, Waveform };
+enum class FreqScale { Log, Mel, Linear };
+enum class ChannelLayout { Mix, TopBottom, LeftRight }; // 上下：左聲道在上、右聲道在下，都由中線向外
+enum class BarMirror { None, Vertical, Horizontal };   // 上下：由中線上下對稱；左右：低頻在中間
+enum class LineFill { None, Solid, Gradient };
+enum class SpectrogramColors { Heat, Gray, Spectrum }; // Spectrum：沿用頻譜的色彩模式
+enum class SpectrogramBackground { Transparent, Opaque };
 
 inline constexpr int kPanelElementCount = 4;
 inline constexpr int kDoubleElementCount = 5;
@@ -67,6 +75,18 @@ inline constexpr IntRange kPeakHoldMs{ 0, 3000 };
 inline constexpr DoubleRange kPeakFallSpeed{ 0.1, 10.0 };
 inline constexpr DoubleRange kSilenceThresholdDb{ -90.0, -20.0 };
 inline constexpr IntRange kIdleDelaySec{ 0, 30 };
+inline constexpr IntRange kMinFreqHz{ 10, 2000 };
+inline constexpr IntRange kMaxFreqHz{ 1000, 24000 };
+inline constexpr DoubleRange kMaxDb{ -20.0, 20.0 };
+inline constexpr IntRange kPeakAverage{ 1, 30 };
+inline constexpr IntRange kLedHeight{ 1, 20 };
+inline constexpr IntRange kLedGap{ 0, 10 };
+inline constexpr IntRange kMinBarHeight{ 0, 10 };
+inline constexpr DoubleRange kLineWidth{ 0.5, 10.0 };
+inline constexpr IntRange kFillAlpha{ 0, 100 };
+inline constexpr DoubleRange kSpectrogramSeconds{ 1.0, 60.0 };
+inline constexpr DoubleRange kSpectrogramGamma{ 0.2, 5.0 };
+inline constexpr IntRange kWaveMs{ 5, 500 };
 } // namespace limits
 
 // 文字與頻譜可以覆寫寬度（96 DPI px）：0 = 沿用「文字最大寬度」「頻譜總寬度上限」。其他元素忽略。
@@ -169,6 +189,35 @@ struct Config
     COLORREF gradientTop{ RGB(0xB4, 0x4C, 0xFF) };
     PeakColorMode peakColorMode{ PeakColorMode::TopColor };
     COLORREF peakColor{ RGB(255, 255, 255) };
+    SpectrumStyle style{ SpectrumStyle::Bars };
+    int minFreqHz{ 30 };
+    int maxFreqHz{ 16000 };
+    FreqScale freqScale{ FreqScale::Log };
+    double maxDb{ 0.0 }; // 動態範圍上限：[底噪, 上限] dB 映射到 0–1
+    ChannelLayout channels{ ChannelLayout::Mix };
+    // 長條
+    BarMirror barMirror{ BarMirror::None };
+    int peakAverage{ 1 }; // 峰值點取最近 N 次分析的平均（1 = 不平均）
+    bool ledEnabled{ false };
+    int ledHeight{ 2 };
+    int ledGap{ 1 };
+    int minBarHeight{ 0 };
+    // 線條（點數 = 長條數；峰值線沿用峰值點的設定）
+    bool lineMirror{ false };
+    LineFill lineFill{ LineFill::Gradient };
+    int lineFillAlpha{ 40 }; // %
+    double lineWidth{ 1.5 };
+    bool lineSmooth{ true };
+    // 頻譜圖（頻率解析度 = 長條數）
+    double spectrogramSeconds{ 5.0 };
+    SpectrogramColors spectrogramColors{ SpectrogramColors::Heat };
+    double spectrogramGamma{ 1.0 };
+    SpectrogramBackground spectrogramBackground{ SpectrogramBackground::Transparent };
+    // 示波器
+    double waveLineWidth{ 1.0 };
+    int waveMs{ 50 };
+    bool waveFill{ false };
+    int waveFillAlpha{ 40 }; // %
 
     // ---- 閒置 ----
     IdleCondition idleCondition{ IdleCondition::Silence };

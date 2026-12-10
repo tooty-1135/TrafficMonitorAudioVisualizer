@@ -319,3 +319,74 @@ TEST_CASE("Config: ResolveConfigDirectory")
     CHECK(fallback != L"Q:\\no\\such\\dir\\");
     CHECK(fallback.back() == L'\\');
 }
+
+TEST_CASE("Config: spectrum display settings round-trip; old files keep the defaults")
+{
+    std::wstring path = MakeTempDir() + kConfigFileName;
+    Config c;
+    c.style = SpectrumStyle::Spectrogram;
+    c.minFreqHz = 50;
+    c.maxFreqHz = 12000;
+    c.freqScale = FreqScale::Mel;
+    c.maxDb = -6.5;
+    c.channels = ChannelLayout::LeftRight;
+    c.barMirror = BarMirror::Horizontal;
+    c.peakAverage = 8;
+    c.ledEnabled = true;
+    c.ledHeight = 3;
+    c.ledGap = 2;
+    c.minBarHeight = 1;
+    c.lineMirror = true;
+    c.lineFill = LineFill::Solid;
+    c.lineFillAlpha = 70;
+    c.lineWidth = 2.5;
+    c.lineSmooth = false;
+    c.spectrogramSeconds = 12.5;
+    c.spectrogramColors = SpectrogramColors::Gray;
+    c.spectrogramGamma = 0.6;
+    c.spectrogramBackground = SpectrogramBackground::Opaque;
+    c.waveLineWidth = 2.0;
+    c.waveMs = 120;
+    c.waveFill = true;
+    c.waveFillAlpha = 25;
+    CHECK(SaveConfig(path, c));
+    CHECK(LoadConfig(path) == c);
+
+    // 舊版設定檔沒有這些鍵：維持預設值（長條、24 條、雙色漸層）
+    std::wstring old = MakeTempDir() + kConfigFileName;
+    avtest::WriteUtf16(old, L"[Spectrum]\r\n"
+                            L"Enabled=1\r\n"
+                            L"Bands=24\r\n"
+                            L"ColorMode=gradient\r\n");
+    const Config loaded = LoadConfig(old);
+    CHECK(loaded == Config{});
+    CHECK(loaded.style == SpectrumStyle::Bars);
+    CHECK(loaded.freqScale == FreqScale::Log);
+    CHECK(loaded.channels == ChannelLayout::Mix);
+}
+
+TEST_CASE("Config: invalid spectrum display settings fall back to defaults")
+{
+    std::wstring path = MakeTempDir() + kConfigFileName;
+    avtest::WriteUtf16(path, L"[Spectrum]\r\n"
+                             L"Style=circle\r\n"
+                             L"FreqScale=bark\r\n"
+                             L"MaxDb=30\r\n"
+                             L"PeakAverage=0\r\n"
+                             L"LedHeight=50\r\n"
+                             L"LineWidth=0.1\r\n"
+                             L"SpectrogramGamma=9\r\n"
+                             L"WaveMs=2000\r\n"
+                             L"Channels=surround\r\n");
+    CHECK(LoadConfig(path) == Config{});
+
+    // 最高頻率不到最低頻率的兩倍：兩者都改回預設值
+    avtest::WriteUtf16(path, L"[Spectrum]\r\n"
+                             L"MinFreq=1500\r\n"
+                             L"MaxFreq=2000\r\n"
+                             L"Style=waveform\r\n");
+    const Config c = LoadConfig(path);
+    CHECK(c.minFreqHz == 30);
+    CHECK(c.maxFreqHz == 16000);
+    CHECK(c.style == SpectrumStyle::Waveform);
+}

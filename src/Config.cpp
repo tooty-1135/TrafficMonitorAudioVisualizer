@@ -57,6 +57,24 @@ constexpr EnumName<SpectrumColorMode> kColorModeNames[]{ { SpectrumColorMode::So
                                                           { SpectrumColorMode::FollowText, L"text" } };
 constexpr EnumName<PeakColorMode> kPeakColorNames[]{ { PeakColorMode::TopColor, L"top" },
                                                       { PeakColorMode::Custom, L"custom" } };
+constexpr EnumName<SpectrumStyle> kStyleNames[]{ { SpectrumStyle::Bars, L"bars" },
+                                                  { SpectrumStyle::Line, L"line" },
+                                                  { SpectrumStyle::Spectrogram, L"spectrogram" },
+                                                  { SpectrumStyle::Waveform, L"waveform" } };
+constexpr EnumName<FreqScale> kFreqScaleNames[]{
+    { FreqScale::Log, L"log" }, { FreqScale::Mel, L"mel" }, { FreqScale::Linear, L"linear" } };
+constexpr EnumName<ChannelLayout> kChannelNames[]{ { ChannelLayout::Mix, L"mix" },
+                                                   { ChannelLayout::TopBottom, L"top_bottom" },
+                                                   { ChannelLayout::LeftRight, L"left_right" } };
+constexpr EnumName<BarMirror> kBarMirrorNames[]{
+    { BarMirror::None, L"none" }, { BarMirror::Vertical, L"vertical" }, { BarMirror::Horizontal, L"horizontal" } };
+constexpr EnumName<LineFill> kLineFillNames[]{
+    { LineFill::None, L"none" }, { LineFill::Solid, L"solid" }, { LineFill::Gradient, L"gradient" } };
+constexpr EnumName<SpectrogramColors> kSpectrogramColorNames[]{ { SpectrogramColors::Heat, L"heat" },
+                                                                 { SpectrogramColors::Gray, L"gray" },
+                                                                 { SpectrogramColors::Spectrum, L"spectrum" } };
+constexpr EnumName<SpectrogramBackground> kSpectrogramBackgroundNames[]{
+    { SpectrogramBackground::Transparent, L"transparent" }, { SpectrogramBackground::Opaque, L"opaque" } };
 constexpr EnumName<IdleCondition> kIdleConditionNames[]{ { IdleCondition::Silence, L"silence" },
                                                           { IdleCondition::NoMedia, L"no_media" },
                                                           { IdleCondition::Both, L"both" } };
@@ -751,6 +769,38 @@ Config LoadConfig(const std::wstring& path)
     r.Color(kSecSpectrum, L"TopColor", c.gradientTop);
     r.Enum(kSecSpectrum, L"PeakColorMode", c.peakColorMode, kPeakColorNames);
     r.Color(kSecSpectrum, L"PeakColor", c.peakColor);
+    r.Enum(kSecSpectrum, L"Style", c.style, kStyleNames);
+    r.Int(kSecSpectrum, L"MinFreq", c.minFreqHz, limits::kMinFreqHz);
+    r.Int(kSecSpectrum, L"MaxFreq", c.maxFreqHz, limits::kMaxFreqHz);
+    r.Enum(kSecSpectrum, L"FreqScale", c.freqScale, kFreqScaleNames);
+    r.Double(kSecSpectrum, L"MaxDb", c.maxDb, limits::kMaxDb);
+    r.Enum(kSecSpectrum, L"Channels", c.channels, kChannelNames);
+    r.Enum(kSecSpectrum, L"BarMirror", c.barMirror, kBarMirrorNames);
+    r.Int(kSecSpectrum, L"PeakAverage", c.peakAverage, limits::kPeakAverage);
+    r.Bool(kSecSpectrum, L"Led", c.ledEnabled);
+    r.Int(kSecSpectrum, L"LedHeight", c.ledHeight, limits::kLedHeight);
+    r.Int(kSecSpectrum, L"LedGap", c.ledGap, limits::kLedGap);
+    r.Int(kSecSpectrum, L"MinBarHeight", c.minBarHeight, limits::kMinBarHeight);
+    r.Bool(kSecSpectrum, L"LineMirror", c.lineMirror);
+    r.Enum(kSecSpectrum, L"LineFill", c.lineFill, kLineFillNames);
+    r.Int(kSecSpectrum, L"LineFillAlpha", c.lineFillAlpha, limits::kFillAlpha);
+    r.Double(kSecSpectrum, L"LineWidth", c.lineWidth, limits::kLineWidth);
+    r.Bool(kSecSpectrum, L"LineSmooth", c.lineSmooth);
+    r.Double(kSecSpectrum, L"SpectrogramSeconds", c.spectrogramSeconds, limits::kSpectrogramSeconds);
+    r.Enum(kSecSpectrum, L"SpectrogramColors", c.spectrogramColors, kSpectrogramColorNames);
+    r.Double(kSecSpectrum, L"SpectrogramGamma", c.spectrogramGamma, limits::kSpectrogramGamma);
+    r.Enum(kSecSpectrum, L"SpectrogramBackground", c.spectrogramBackground, kSpectrogramBackgroundNames);
+    r.Double(kSecSpectrum, L"WaveLineWidth", c.waveLineWidth, limits::kLineWidth);
+    r.Int(kSecSpectrum, L"WaveMs", c.waveMs, limits::kWaveMs);
+    r.Bool(kSecSpectrum, L"WaveFill", c.waveFill);
+    r.Int(kSecSpectrum, L"WaveFillAlpha", c.waveFillAlpha, limits::kFillAlpha);
+    // 最高頻率至少要是最低頻率的兩倍：不成立時兩者都改回預設值
+    if (c.maxFreqHz < 2 * c.minFreqHz)
+    {
+        const Config d;
+        c.minFreqHz = d.minFreqHz;
+        c.maxFreqHz = d.maxFreqHz;
+    }
 
     // 閒置
     r.Enum(kSecIdle, L"Condition", c.idleCondition, kIdleConditionNames);
@@ -838,6 +888,31 @@ bool SaveConfig(const std::wstring& path, const Config& c)
     w.Color(kSecSpectrum, L"TopColor", c.gradientTop);
     w.Enum(kSecSpectrum, L"PeakColorMode", c.peakColorMode, kPeakColorNames);
     w.Color(kSecSpectrum, L"PeakColor", c.peakColor);
+    w.Enum(kSecSpectrum, L"Style", c.style, kStyleNames);
+    w.Int(kSecSpectrum, L"MinFreq", c.minFreqHz);
+    w.Int(kSecSpectrum, L"MaxFreq", c.maxFreqHz);
+    w.Enum(kSecSpectrum, L"FreqScale", c.freqScale, kFreqScaleNames);
+    w.Double(kSecSpectrum, L"MaxDb", c.maxDb);
+    w.Enum(kSecSpectrum, L"Channels", c.channels, kChannelNames);
+    w.Enum(kSecSpectrum, L"BarMirror", c.barMirror, kBarMirrorNames);
+    w.Int(kSecSpectrum, L"PeakAverage", c.peakAverage);
+    w.Bool(kSecSpectrum, L"Led", c.ledEnabled);
+    w.Int(kSecSpectrum, L"LedHeight", c.ledHeight);
+    w.Int(kSecSpectrum, L"LedGap", c.ledGap);
+    w.Int(kSecSpectrum, L"MinBarHeight", c.minBarHeight);
+    w.Bool(kSecSpectrum, L"LineMirror", c.lineMirror);
+    w.Enum(kSecSpectrum, L"LineFill", c.lineFill, kLineFillNames);
+    w.Int(kSecSpectrum, L"LineFillAlpha", c.lineFillAlpha);
+    w.Double(kSecSpectrum, L"LineWidth", c.lineWidth);
+    w.Bool(kSecSpectrum, L"LineSmooth", c.lineSmooth);
+    w.Double(kSecSpectrum, L"SpectrogramSeconds", c.spectrogramSeconds);
+    w.Enum(kSecSpectrum, L"SpectrogramColors", c.spectrogramColors, kSpectrogramColorNames);
+    w.Double(kSecSpectrum, L"SpectrogramGamma", c.spectrogramGamma);
+    w.Enum(kSecSpectrum, L"SpectrogramBackground", c.spectrogramBackground, kSpectrogramBackgroundNames);
+    w.Double(kSecSpectrum, L"WaveLineWidth", c.waveLineWidth);
+    w.Int(kSecSpectrum, L"WaveMs", c.waveMs);
+    w.Bool(kSecSpectrum, L"WaveFill", c.waveFill);
+    w.Int(kSecSpectrum, L"WaveFillAlpha", c.waveFillAlpha);
 
     w.Enum(kSecIdle, L"Condition", c.idleCondition, kIdleConditionNames);
     w.Double(kSecIdle, L"SilenceThresholdDb", c.silenceThresholdDb);

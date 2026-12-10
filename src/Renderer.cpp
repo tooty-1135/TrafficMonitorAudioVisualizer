@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <iterator>
 #include <memory>
 #include <initializer_list>
 #include <optional>
@@ -668,7 +669,7 @@ private:
                     RenderSpectrum(m_g,
                                    Gdiplus::RectF(static_cast<float>(x), static_cast<float>(top + m_margin),
                                                   static_cast<float>(e.width), static_cast<float>(h - 2 * m_margin)),
-                                   m_in.spectrum, m_cfg, m_info);
+                                   m_in.spectrum, m_cfg, m_info, m_in.spectrogram);
                     break;
                 case Slot::Text:
                     if (e.text != nullptr && !e.text->empty())
@@ -764,6 +765,9 @@ private:
 
 int SpectrumWidthPx(const Config& cfg, int dpi, int widthOverride)
 {
+    // 線條、頻譜圖、示波器沒有長條：寬度就是總寬度上限
+    if (cfg.style != SpectrumStyle::Bars)
+        return ScalePx(widthOverride > 0 ? widthOverride : cfg.spectrumMaxWidth, dpi);
     const int bw = (std::max)(1, ScalePx(cfg.barWidth, dpi));
     const int gap = ScalePx(cfg.barGap, dpi);
     const int full = cfg.bands * (bw + gap) - gap;
@@ -868,8 +872,169 @@ int ComputeItemWidthPx(ItemKind kind, const Config& cfg, int itemHeightPx, int d
     return content > 0 ? content + 2 * pad : 0;
 }
 
-void RenderSpectrum(Gdiplus::Graphics& g, const Gdiplus::RectF& area, const SpectrumView& spectrum, const Config& cfg,
-                    const ItemDrawInfo& info)
+namespace
+{
+// ---------------------------------------------------------------------------
+// 頻譜的各種顯示方式（C.3）
+// ---------------------------------------------------------------------------
+
+// 一個聲道或一個鏡像半邊的繪製區域。內容一律以「正常方向」繪製（底部為基線、左側為低頻），
+// flipX / flipY 以變換把它鏡像到實際位置。
+struct Pane
+{
+    Gdiplus::RectF rect;
+    bool flipX{};
+    bool flipY{};
+};
+
+// 把 parent 內的子區域（以未鏡像的座標表示）換算成實際位置與鏡像方向
+Pane ComposePane(const Pane& parent, Gdiplus::RectF child, bool flipX, bool flipY)
+{
+    if (parent.flipX)
+        child.X = 2.0f * parent.rect.X + parent.rect.Width - child.X - child.Width;
+    if (parent.flipY)
+        child.Y = 2.0f * parent.rect.Y + parent.rect.Height - child.Y - child.Height;
+    return { child, flipX != parent.flipX, flipY != parent.flipY };
+}
+
+// 在 pane 的鏡像變換下繪製（沒有鏡像時不碰變換，與原本的繪製路徑完全相同）
+template <class Fn>
+void WithPane(Gdiplus::Graphics& g, const Pane& pane, Fn&& draw)
+{
+    if (!pane.flipX && !pane.flipY)
+    {
+        draw();
+        return;
+    }
+    const Gdiplus::GraphicsState state = g.Save();
+    const Gdiplus::RectF& r = pane.rect;
+    Gdiplus::Matrix m(pane.flipX ? -1.0f : 1.0f, 0.0f, 0.0f, pane.flipY ? -1.0f : 1.0f,
+                      pane.flipX ? 2.0f * r.X + r.Width : 0.0f, pane.flipY ? 2.0f * r.Y + r.Height : 0.0f);
+    g.MultiplyTransform(&m, Gdiplus::MatrixOrderPrepend);
+    draw();
+    g.Restore(state);
+}
+
+struct ChannelPane
+{
+    Pane pane;
+    int channel{};
+};
+
+// 左右聲道分開：上下（左聲道在上、右聲道在下，都由中線向外）或左右各半
+std::vector<ChannelPane> SplitChannels(const Gdiplus::RectF& area, ChannelLayout layout, int channels, int sepPx)
+{
+    if (channels < 2 || layout == ChannelLayout::Mix)
+        return { { { area }, 0 } };
+    if (layout == ChannelLayout::TopBottom)
+    {
+        const float half = std::floor(area.Height / 2.0f);
+        return { { { Gdiplus::RectF(area.X, area.Y, area.Width, half) }, 0 },
+                 { { Gdiplus::RectF(area.X, area.Y + area.Height - half, area.Width, half), false, true }, 1 } };
+    }
+    const float half = std::floor((area.Width - static_cast<float>(sepPx)) / 2.0f);
+    return { { { Gdiplus::RectF(area.X, area.Y, half, area.Height) }, 0 },
+             { { Gdiplus::RectF(area.X + area.Width - half, area.Y, half, area.Height) }, 1 } };
+}
+
+// 鏡像模式：上下對稱（兩半在中線重疊 1 px 以內，避免奇數高度時中間留下空隙）或左右對稱（低頻在中間）
+std::vector<Pane> MirrorPanes(const Pane& parent, bool vertical, bool horizontal, int gapPx)
+{
+    const Gdiplus::RectF& r = parent.rect;
+    if (vertical)
+    {
+        const float half = std::ceil(r.Height / 2.0f);
+        return { ComposePane(parent, Gdiplus::RectF(r.X, r.Y, r.Width, half), false, false),
+                 ComposePane(parent, Gdiplus::RectF(r.X, r.Y + r.Height - half, r.Width, half), false, true) };
+    }
+    if (horizontal)
+    {
+        const float half = std::floor((r.Width - static_cast<float>(gapPx)) / 2.0f);
+        return { ComposePane(parent, Gdiplus::RectF(r.X + r.Width - half, r.Y, half, r.Height), false, false),
+                 ComposePane(parent, Gdiplus::RectF(r.X, r.Y, half, r.Height), true, false) };
+    }
+    return { parent };
+}
+
+// 相鄰頻段合併成 count 個（取最大值）
+void MergeBands(const std::array<float, kMaxBands>& in, int bands, int count, std::vector<float>& out)
+{
+    out.assign(static_cast<size_t>((std::max)(count, 0)), 0.0f);
+    for (int i = 0; i < count; ++i)
+    {
+        const int first = i * bands / count;
+        const int last = (std::max)(first, (i + 1) * bands / count - 1);
+        float v = 0.0f;
+        for (int b = first; b <= last; ++b)
+            v = (std::max)(v, in[b]);
+        out[static_cast<size_t>(i)] = std::clamp(v, 0.0f, 1.0f);
+    }
+}
+
+COLORREF LerpColor(COLORREF a, COLORREF b, double t)
+{
+    auto mix = [t](int x, int y) { return static_cast<BYTE>(std::lround(x + (y - x) * t)); };
+    return RGB(mix(GetRValue(a), GetRValue(b)), mix(GetGValue(a), GetGValue(b)), mix(GetBValue(a), GetBValue(b)));
+}
+
+// 頻譜的主色（單色、跟隨文字）或漸層兩端
+struct SpectrumColors
+{
+    bool gradient{};
+    COLORREF bottom{};
+    COLORREF top{};
+};
+
+SpectrumColors ResolveSpectrumColors(const Config& cfg, const ItemDrawInfo& info)
+{
+    switch (cfg.colorMode)
+    {
+    case SpectrumColorMode::Solid: return { false, cfg.solidColor, cfg.solidColor };
+    case SpectrumColorMode::FollowText: return { false, info.textColor, info.textColor };
+    case SpectrumColorMode::Gradient:
+    default: return { true, cfg.gradientBottom, cfg.gradientTop };
+    }
+}
+
+// 頻譜筆刷，兩端可以有不同的 alpha（線條的漸層填充）。symmetric：中間是底部色、上下兩端是頂部色（示波器）。
+std::unique_ptr<Gdiplus::Brush> MakeSpectrumBrush(const Config& cfg, const ItemDrawInfo& info, float top, float bottom,
+                                                  BYTE alphaTop, BYTE alphaBottom, bool symmetric = false)
+{
+    const SpectrumColors c = ResolveSpectrumColors(cfg, info);
+    if (!c.gradient && alphaTop == alphaBottom)
+        return std::make_unique<Gdiplus::SolidBrush>(ToColor(c.bottom, alphaTop));
+    auto brush = std::make_unique<Gdiplus::LinearGradientBrush>(Gdiplus::PointF(0.0f, bottom + 1.0f),
+                                                                Gdiplus::PointF(0.0f, top - 1.0f),
+                                                                ToColor(c.bottom, alphaBottom), ToColor(c.top, alphaTop));
+    if (symmetric)
+    {
+        const Gdiplus::Color colors[]{ ToColor(c.top, alphaTop), ToColor(c.bottom, alphaBottom),
+                                       ToColor(c.top, alphaTop) };
+        const Gdiplus::REAL positions[]{ 0.0f, 0.5f, 1.0f };
+        brush->SetInterpolationColors(colors, positions, 3);
+    }
+    return brush;
+}
+
+BYTE PercentAlpha(int percent)
+{
+    return static_cast<BYTE>(std::lround(std::clamp(percent, 0, 100) * 2.55));
+}
+
+// 閒置時的基準底線：1–2 px，寬度 lineW
+void DrawBaseline(Gdiplus::Graphics& g, const Config& cfg, const ItemDrawInfo& info, const Gdiplus::RectF& r,
+                  float lineW, float y)
+{
+    const float line_h = static_cast<float>(std::clamp(ScalePx(1.5, info.dpi), 1, 2));
+    auto brush = MakeBarBrush(cfg, info, r.Y, r.Y + r.Height);
+    g.FillRectangle(brush.get(), Gdiplus::RectF(r.X, y - line_h, lineW, line_h));
+}
+
+// ---- 長條 ----
+// extendBelow：上下鏡像時長條往基線下方延伸圓角半徑，兩半接起來時中間不會出現圓角缺口
+void DrawBarsPane(Gdiplus::Graphics& g, const Gdiplus::RectF& area, const std::array<float, kMaxBands>& levels,
+                  const std::array<float, kMaxBands>& peaks, int bands, bool baseline, const Config& cfg,
+                  const ItemDrawInfo& info, float extendBelow)
 {
     const int dpi = info.dpi;
     const int bw = (std::max)(1, ScalePx(cfg.barWidth, dpi));
@@ -881,50 +1046,416 @@ void RenderSpectrum(Gdiplus::Graphics& g, const Gdiplus::RectF& area, const Spec
     if (span < 2.0f || capacity <= 0)
         return;
 
-    if (spectrum.idle && cfg.idleBehavior == IdleBehavior::Baseline)
+    if (baseline)
     {
         // 基準底線：1–2 px，寬度與長條區相同
-        const int bands = spectrum.bands > 0 ? spectrum.bands : cfg.bands;
-        const int count = (std::min)(bands, capacity);
-        const float line_h = static_cast<float>(std::clamp(ScalePx(1.5, dpi), 1, 2));
-        const float line_w = static_cast<float>(count * (bw + gap) - gap);
-        auto brush = MakeBarBrush(cfg, info, top, bottom);
-        g.FillRectangle(brush.get(), Gdiplus::RectF(area.X, bottom - line_h, line_w, line_h));
+        const int count = (std::min)(bands > 0 ? bands : cfg.bands, capacity);
+        DrawBaseline(g, cfg, info, area, static_cast<float>(count * (bw + gap) - gap), bottom);
         return;
     }
-    if (spectrum.idle || spectrum.bands <= 0)
-        return; // 收合／隱藏：呼叫端已經不保留頻譜區塊；還沒有任何分析結果時也不畫
+    if (bands <= 0)
+        return;
 
-    const int count = (std::min)(spectrum.bands, capacity);
-    auto brush = MakeBarBrush(cfg, info, top, bottom);
+    const int count = (std::min)(bands, capacity);
+    auto brush = MakeBarBrush(cfg, info, top, bottom + extendBelow);
     std::optional<Gdiplus::SolidBrush> peak_brush;
     if (cfg.peakEnabled)
         peak_brush.emplace(ToColor(PeakColor(cfg, info)));
     const float radius = static_cast<float>(ScalePx(cfg.barRadius, dpi));
     const float peak_h = static_cast<float>((std::max)(1, ScalePx(1, dpi)));
+    const float min_h = static_cast<float>(ScalePx(cfg.minBarHeight, dpi));
+    const float cell = static_cast<float>((std::max)(1, ScalePx(cfg.ledHeight, dpi)));
+    const float cell_gap = static_cast<float>(ScalePx(cfg.ledGap, dpi));
+    const float step = cell + cell_gap;
+    const int max_cells = static_cast<int>((span + cell_gap) / step);
 
     for (int i = 0; i < count; ++i)
     {
         // 可容納的長條比頻段少時，把相鄰頻段合併（取最大值）
-        const int first = i * spectrum.bands / count;
-        const int last = (std::max)(first, (i + 1) * spectrum.bands / count - 1);
+        const int first = i * bands / count;
+        const int last = (std::max)(first, (i + 1) * bands / count - 1);
         float level = 0.0f;
         float peak = 0.0f;
         for (int b = first; b <= last; ++b)
         {
-            level = (std::max)(level, spectrum.levels[b]);
-            peak = (std::max)(peak, spectrum.peaks[b]);
+            level = (std::max)(level, levels[b]);
+            peak = (std::max)(peak, peaks[b]);
         }
 
         const float x = area.X + static_cast<float>(i * (bw + gap));
-        const float bh = std::clamp(level, 0.0f, 1.0f) * span;
+        float bh = std::clamp(level, 0.0f, 1.0f) * span;
+        if (min_h > 0.0f)
+            bh = (std::max)(bh, (std::min)(min_h, span));
+
+        if (cfg.ledEnabled)
+        {
+            // LED 分段：由下往上一格一格點亮；峰值點是長條上方的一格
+            const int lit = (std::min)(max_cells, static_cast<int>(std::lround(bh / step)));
+            const float cell_radius = (std::min)(radius, cell / 2.0f);
+            for (int k = 0; k < lit; ++k)
+                FillRoundRect(g, *brush, Gdiplus::RectF(x, bottom - k * step - cell, static_cast<float>(bw), cell),
+                              cell_radius);
+            if (peak_brush && peak > 0.0f && max_cells > 0)
+            {
+                const int k = (std::min)(max_cells - 1,
+                                         (std::max)(lit, static_cast<int>(std::lround(peak * span / step))));
+                g.FillRectangle(&*peak_brush, Gdiplus::RectF(x, bottom - k * step - cell, static_cast<float>(bw), cell));
+            }
+            continue;
+        }
+
         if (bh >= 0.5f)
-            FillRoundRect(g, *brush, Gdiplus::RectF(x, bottom - bh, static_cast<float>(bw), bh), radius);
+            FillRoundRect(g, *brush, Gdiplus::RectF(x, bottom - bh, static_cast<float>(bw), bh + extendBelow), radius);
         if (peak_brush && peak > 0.0f)
         {
             // 峰值點畫在長條上方；與長條重疊時貼在長條頂端
             const float py = (std::max)(top, bottom - std::clamp(peak, 0.0f, 1.0f) * span - peak_h);
             g.FillRectangle(&*peak_brush, Gdiplus::RectF(x, py, static_cast<float>(bw), peak_h));
+        }
+    }
+}
+
+// ---- 線條 ----
+void AddPolyline(Gdiplus::GraphicsPath& path, const std::vector<Gdiplus::PointF>& pts, bool smooth)
+{
+    if (smooth && pts.size() > 2)
+        path.AddCurve(pts.data(), static_cast<INT>(pts.size()), 0.5f);
+    else
+        path.AddLines(pts.data(), static_cast<INT>(pts.size()));
+}
+
+void DrawLinePane(Gdiplus::Graphics& g, const Gdiplus::RectF& area, const std::array<float, kMaxBands>& levels,
+                  const std::array<float, kMaxBands>& peaks, int bands, const Config& cfg, const ItemDrawInfo& info)
+{
+    const float top = area.Y;
+    const float bottom = area.Y + area.Height;
+    const float lw = static_cast<float>((std::max)(0.5, cfg.lineWidth * info.dpi / 96.0));
+    const float span = area.Height - lw;
+    if (area.Height < 2.0f || area.Width < 2.0f || bands <= 0)
+        return;
+
+    // 點數 = 長條數；比寬度（px）多時合併相鄰頻段
+    const int count = (std::max)(2, (std::min)(bands, static_cast<int>(area.Width)));
+    thread_local std::vector<float> merged;
+    auto points = [&](const std::array<float, kMaxBands>& values)
+    {
+        MergeBands(values, bands, count, merged);
+        std::vector<Gdiplus::PointF> pts(static_cast<size_t>(count));
+        for (int i = 0; i < count; ++i)
+            pts[static_cast<size_t>(i)] = Gdiplus::PointF(area.X + area.Width * i / (count - 1),
+                                                          bottom - lw / 2.0f - merged[static_cast<size_t>(i)] * span);
+        return pts;
+    };
+
+    // 平滑曲線可能超出範圍：裁切到這一塊
+    const Gdiplus::GraphicsState state = g.Save();
+    g.IntersectClip(area);
+
+    const std::vector<Gdiplus::PointF> pts = points(levels);
+    if (cfg.lineFill != LineFill::None)
+    {
+        Gdiplus::GraphicsPath fill;
+        AddPolyline(fill, pts, cfg.lineSmooth);
+        fill.AddLine(pts.back(), Gdiplus::PointF(pts.back().X, bottom));
+        fill.AddLine(Gdiplus::PointF(pts.back().X, bottom), Gdiplus::PointF(pts.front().X, bottom));
+        fill.CloseFigure();
+        const BYTE alpha = PercentAlpha(cfg.lineFillAlpha);
+        auto brush = MakeSpectrumBrush(cfg, info, top, bottom, alpha, cfg.lineFill == LineFill::Gradient ? 0 : alpha);
+        g.FillPath(brush.get(), &fill);
+    }
+
+    auto stroke = [&](const std::vector<Gdiplus::PointF>& line, const Gdiplus::Brush& brush)
+    {
+        Gdiplus::Pen pen(&brush, lw);
+        pen.SetLineJoin(Gdiplus::LineJoinRound);
+        Gdiplus::GraphicsPath path;
+        AddPolyline(path, line, cfg.lineSmooth);
+        g.DrawPath(&pen, &path);
+    };
+    if (cfg.peakEnabled)
+    {
+        // 峰值線：淡色的第二條線
+        Gdiplus::SolidBrush peak_brush(ToColor(PeakColor(cfg, info), 128));
+        stroke(points(peaks), peak_brush);
+    }
+    auto brush = MakeBarBrush(cfg, info, top, bottom);
+    stroke(pts, *brush);
+    g.Restore(state);
+}
+
+// ---- 示波器 ----
+void DrawWaveform(Gdiplus::Graphics& g, const Gdiplus::RectF& area, const std::array<float, kWavePoints>& samples,
+                  int points, const Config& cfg, const ItemDrawInfo& info)
+{
+    if (points < 2 || area.Height < 2.0f || area.Width < 2.0f)
+        return;
+    const float lw = static_cast<float>((std::max)(0.5, cfg.waveLineWidth * info.dpi / 96.0));
+    const float center = area.Y + area.Height / 2.0f;
+    const float amp = (area.Height - lw) / 2.0f;
+    std::vector<Gdiplus::PointF> pts(static_cast<size_t>(points));
+    for (int i = 0; i < points; ++i)
+        pts[static_cast<size_t>(i)] =
+            Gdiplus::PointF(area.X + area.Width * i / (points - 1), center - samples[static_cast<size_t>(i)] * amp);
+
+    const Gdiplus::GraphicsState state = g.Save();
+    g.IntersectClip(area);
+    const float top = area.Y;
+    const float bottom = area.Y + area.Height;
+    if (cfg.waveFill)
+    {
+        Gdiplus::GraphicsPath fill;
+        fill.AddLines(pts.data(), static_cast<INT>(pts.size()));
+        fill.AddLine(pts.back(), Gdiplus::PointF(pts.back().X, center));
+        fill.AddLine(Gdiplus::PointF(pts.back().X, center), Gdiplus::PointF(pts.front().X, center));
+        fill.CloseFigure();
+        const BYTE alpha = PercentAlpha(cfg.waveFillAlpha);
+        auto brush = MakeSpectrumBrush(cfg, info, top, bottom, alpha, alpha, true);
+        g.FillPath(brush.get(), &fill);
+    }
+    auto brush = MakeSpectrumBrush(cfg, info, top, bottom, 255, 255, true);
+    Gdiplus::Pen pen(brush.get(), lw);
+    pen.SetLineJoin(Gdiplus::LineJoinRound);
+    g.DrawLines(&pen, pts.data(), static_cast<INT>(pts.size()));
+    g.Restore(state);
+}
+
+// ---- 頻譜圖 ----
+// 強度（0–1，已套用亮度曲線）→ 預乘 alpha 的 BGRA
+std::array<uint32_t, 256> SpectrogramPalette(const Config& cfg, const ItemDrawInfo& info)
+{
+    struct Stop
+    {
+        double pos;
+        COLORREF color;
+    };
+    static constexpr Stop kHeat[]{ { 0.0, RGB(0, 0, 0) },        { 0.3, RGB(0x8B, 0x00, 0x00) },
+                                   { 0.55, RGB(0xFF, 0x30, 0x00) }, { 0.8, RGB(0xFF, 0xC0, 0x00) },
+                                   { 1.0, RGB(0xFF, 0xFF, 0xFF) } };
+    const SpectrumColors sc = ResolveSpectrumColors(cfg, info);
+    const bool opaque = cfg.spectrogramBackground == SpectrogramBackground::Opaque;
+    std::array<uint32_t, 256> lut{};
+    for (int i = 0; i < 256; ++i)
+    {
+        const double v = std::pow(i / 255.0, cfg.spectrogramGamma);
+        COLORREF c{};
+        bool dark_at_zero = true; // 熱度圖與灰階本身在低音量時就是黑色
+        switch (cfg.spectrogramColors)
+        {
+        case SpectrogramColors::Heat:
+        {
+            size_t k = 1;
+            while (k + 1 < std::size(kHeat) && v > kHeat[k].pos)
+                ++k;
+            const Stop& a = kHeat[k - 1];
+            const Stop& b = kHeat[k];
+            c = LerpColor(a.color, b.color, std::clamp((v - a.pos) / (b.pos - a.pos), 0.0, 1.0));
+            break;
+        }
+        case SpectrogramColors::Gray:
+        {
+            const auto g = static_cast<BYTE>(std::lround(v * 255.0));
+            c = RGB(g, g, g);
+            break;
+        }
+        case SpectrogramColors::Spectrum:
+        default:
+            c = sc.gradient ? LerpColor(sc.bottom, sc.top, v) : sc.bottom;
+            dark_at_zero = false;
+            break;
+        }
+        // 透明背景：音量越小越透明。不透明背景：疊在黑色上（熱度圖、灰階本身已經是由黑開始）
+        double alpha = std::sqrt(v);
+        double scale = alpha;
+        if (opaque)
+        {
+            scale = dark_at_zero ? 1.0 : alpha;
+            alpha = 1.0;
+        }
+        auto ch = [&](int x) { return static_cast<uint32_t>(std::lround(x * scale)); };
+        lut[static_cast<size_t>(i)] = static_cast<uint32_t>(std::lround(alpha * 255.0)) << 24 | ch(GetRValue(c)) << 16 |
+                                      ch(GetGValue(c)) << 8 | ch(GetBValue(c));
+    }
+    return lut;
+}
+
+void DrawSpectrogram(Gdiplus::Graphics& g, const Pane& pane, int channel, const SpectrogramHistory& history,
+                     double nowMs, const std::array<uint32_t, 256>& lut, double rangeMs, std::vector<uint32_t>& pixels)
+{
+    const int x0 = static_cast<int>(std::lround(pane.rect.X));
+    const int y0 = static_cast<int>(std::lround(pane.rect.Y));
+    const int w = static_cast<int>(std::lround(pane.rect.Width));
+    const int h = static_cast<int>(std::lround(pane.rect.Height));
+    if (w <= 0 || h <= 0 || rangeMs <= 0.0)
+        return;
+    pixels.assign(static_cast<size_t>(w) * h, lut[0]);
+
+    const auto& columns = history.Columns();
+    size_t idx = 0;
+    for (int x = 0; x < w; ++x)
+    {
+        // 最右邊是現在，往左每 px 往前 rangeMs / w
+        const double t = nowMs - (w - 1 - x) * rangeMs / w;
+        while (idx + 1 < columns.size() && columns[idx + 1].timeMs <= t)
+            ++idx;
+        if (columns.empty() || columns[idx].timeMs > t)
+            continue;
+        const SpectrogramHistory::Column& col = columns[idx];
+        const auto& levels = col.levels[static_cast<size_t>(channel < col.channels ? channel : 0)];
+        for (int row = 0; row < h; ++row)
+        {
+            // row 0 是最低頻；一列涵蓋多個頻段時取最大值
+            const int first = row * col.bands / h;
+            const int last = (std::max)(first, (row + 1) * col.bands / h - 1);
+            float v = 0.0f;
+            for (int b = first; b <= last; ++b)
+                v = (std::max)(v, levels[b]);
+            const int y = pane.flipY ? row : h - 1 - row;
+            pixels[static_cast<size_t>(y) * w + x] = lut[static_cast<size_t>(std::clamp(std::lround(v * 255.0f), 0L, 255L))];
+        }
+    }
+
+    Gdiplus::Bitmap bitmap(w, h, w * 4, PixelFormat32bppPARGB, reinterpret_cast<BYTE*>(pixels.data()));
+    if (bitmap.GetLastStatus() != Gdiplus::Ok)
+        return;
+    const auto interpolation = g.GetInterpolationMode();
+    const auto offset = g.GetPixelOffsetMode();
+    g.SetInterpolationMode(Gdiplus::InterpolationModeNearestNeighbor);
+    g.SetPixelOffsetMode(Gdiplus::PixelOffsetModeHalf);
+    g.DrawImage(&bitmap, Gdiplus::Rect(x0, y0, w, h), 0, 0, w, h, Gdiplus::UnitPixel);
+    g.SetPixelOffsetMode(offset);
+    g.SetInterpolationMode(interpolation);
+}
+} // namespace
+
+// ---------------------------------------------------------------------------
+// SpectrogramHistory
+// ---------------------------------------------------------------------------
+void SpectrogramHistory::Add(double timeMs, const SpectrumView& view, double rangeMs, int widthPx)
+{
+    if (!m_columns.empty() && timeMs <= m_columns.back().timeMs)
+        return; // 同一幀（或時間倒退）
+    // 丟掉已經捲出畫面的資料（保留一欄在範圍起點之前，最左邊的 px 才有資料）
+    while (m_columns.size() > 1 && m_columns[1].timeMs <= timeMs - rangeMs)
+        m_columns.pop_front();
+
+    const int bands = std::clamp(view.bands, 0, kMaxBands);
+    const int channels = std::clamp(view.channels, 1, kMaxChannels);
+    // 新的一欄距離上一欄不到半個 px 時合併（取最大值），歷史的欄數不超過寬度的兩倍左右
+    const double min_interval = rangeMs / (2.0 * (std::max)(widthPx, 1));
+    const bool merge = !m_columns.empty() && timeMs - m_columns.back().timeMs < min_interval &&
+                       m_columns.back().bands == bands && m_columns.back().channels == channels;
+    if (!merge)
+    {
+        if (m_columns.size() >= kMaxColumns)
+            m_columns.pop_front();
+        Column c;
+        c.timeMs = timeMs;
+        c.bands = bands;
+        c.channels = channels;
+        m_columns.push_back(c);
+    }
+    Column& c = m_columns.back();
+    if (view.idle)
+    {
+        if (!merge)
+            for (auto& l : c.levels)
+                l.fill(0.0f);
+        return;
+    }
+    for (int ch = 0; ch < channels; ++ch)
+    {
+        const auto& src = view.Levels(ch);
+        auto& dst = c.levels[static_cast<size_t>(ch)];
+        for (int b = 0; b < bands; ++b)
+            dst[b] = merge ? (std::max)(dst[b], src[b]) : src[b];
+    }
+}
+
+void SpectrogramHistory::Clear()
+{
+    m_columns.clear();
+}
+
+// ---------------------------------------------------------------------------
+// RenderSpectrum
+// ---------------------------------------------------------------------------
+void RenderSpectrum(Gdiplus::Graphics& g, const Gdiplus::RectF& area, const SpectrumView& spectrum, const Config& cfg,
+                    const ItemDrawInfo& info, SpectrogramHistory* history)
+{
+    if (area.Width < 1.0f || area.Height < 2.0f)
+        return;
+    const bool baseline = spectrum.idle && cfg.idleBehavior == IdleBehavior::Baseline;
+    if (cfg.style == SpectrumStyle::Spectrogram && history != nullptr)
+        history->Add(info.frameTimeMs, spectrum, cfg.spectrogramSeconds * 1000.0, static_cast<int>(area.Width));
+    if (spectrum.idle && !baseline)
+        return; // 收合／隱藏：呼叫端已經不保留頻譜區塊
+
+    const int gap = ScalePx(cfg.barGap, info.dpi);
+    int channels = cfg.style == SpectrumStyle::Waveform ? spectrum.wave.channels : spectrum.channels;
+    if (baseline || cfg.channels == ChannelLayout::Mix)
+        channels = 1;
+    const std::vector<ChannelPane> panes =
+        SplitChannels(area, cfg.channels, channels, cfg.style == SpectrumStyle::Bars ? (std::max)(1, gap) : 1);
+
+    for (const ChannelPane& cp : panes)
+    {
+        switch (cfg.style)
+        {
+        case SpectrumStyle::Bars:
+        default:
+        {
+            const bool vertical = cfg.barMirror == BarMirror::Vertical;
+            const float extend = vertical ? static_cast<float>(ScalePx(cfg.barRadius, info.dpi)) : 0.0f;
+            for (const Pane& p : MirrorPanes(cp.pane, vertical, cfg.barMirror == BarMirror::Horizontal, gap))
+                WithPane(g, p,
+                         [&]
+                         {
+                             DrawBarsPane(g, p.rect, spectrum.Levels(cp.channel), spectrum.Peaks(cp.channel),
+                                          spectrum.bands, baseline, cfg, info, extend);
+                         });
+            break;
+        }
+        case SpectrumStyle::Line:
+            for (const Pane& p : MirrorPanes(cp.pane, cfg.lineMirror, false, 0))
+                WithPane(g, p,
+                         [&]
+                         {
+                             if (baseline)
+                                 DrawBaseline(g, cfg, info, p.rect, p.rect.Width, p.rect.Y + p.rect.Height);
+                             else
+                                 DrawLinePane(g, p.rect, spectrum.Levels(cp.channel), spectrum.Peaks(cp.channel),
+                                              spectrum.bands, cfg, info);
+                         });
+            break;
+        case SpectrumStyle::Spectrogram:
+            if (baseline)
+            {
+                WithPane(g, cp.pane,
+                         [&] { DrawBaseline(g, cfg, info, cp.pane.rect, cp.pane.rect.Width,
+                                            cp.pane.rect.Y + cp.pane.rect.Height); });
+            }
+            else if (history != nullptr)
+            {
+                DrawSpectrogram(g, cp.pane, cp.channel, *history, info.frameTimeMs, SpectrogramPalette(cfg, info),
+                                cfg.spectrogramSeconds * 1000.0, history->Pixels());
+            }
+            break;
+        case SpectrumStyle::Waveform:
+        {
+            // 示波器不鏡像：每個聲道在自己的區域內以中線為零點
+            const Gdiplus::RectF& r = cp.pane.rect;
+            if (baseline)
+            {
+                const float line_h = static_cast<float>(std::clamp(ScalePx(1.5, info.dpi), 1, 2));
+                DrawBaseline(g, cfg, info, r, r.Width, std::round(r.Y + (r.Height + line_h) / 2.0f));
+            }
+            else
+            {
+                const int ch = (std::min)(cp.channel, (std::max)(spectrum.wave.channels, 1) - 1);
+                DrawWaveform(g, r, spectrum.wave.samples[static_cast<size_t>(ch)], spectrum.wave.points, cfg, info);
+            }
+            break;
+        }
         }
     }
 }

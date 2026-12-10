@@ -2,6 +2,7 @@
 
 #include "SpectrumAnalyzer.h"
 
+#include <algorithm>
 #include <cmath>
 #include <numbers>
 #include <vector>
@@ -300,4 +301,133 @@ TEST_CASE("IdleTracker: enters after the delay, leaves immediately")
     CHECK(!t.Update(2002.0, true, 2000.0)); // 重新計時
     CHECK(t.Update(4002.0, true, 2000.0));
     CHECK(t.Update(4003.0, true, 0.0));
+}
+
+TEST_CASE("Spectrum: frequency range and scales")
+{
+    const double bin_hz = kRate / kFftSize;
+    // 自訂範圍：頻段中心都在範圍內
+    for (FreqScale scale : { FreqScale::Log, FreqScale::Mel, FreqScale::Linear })
+    {
+        const auto r = ComputeBandRanges(24, kRate, kFftSize, 100.0, 8000.0, scale);
+        CHECK(r.size() == 24);
+        for (std::size_t i = 0; i < r.size(); ++i)
+        {
+            CHECK(r[i].centerBin * bin_hz >= 100.0 - 1e-6);
+            CHECK(r[i].centerBin * bin_hz <= 8000.0 + 1e-6);
+            if (i > 0)
+                CHECK(r[i].centerBin > r[i - 1].centerBin);
+        }
+        CHECK(r.back().lastBin <= static_cast<int>(8000.0 / bin_hz));
+    }
+    // 線性刻度：每個頻段一樣寬；Mel 的最低頻段比對數寬、比線性窄
+    const auto lin = ComputeBandRanges(16, kRate, kFftSize, 100.0, 8000.0, FreqScale::Linear);
+    const double w0 = lin[0].lastBin - lin[0].firstBin;
+    const double w8 = lin[8].lastBin - lin[8].firstBin;
+    CHECK(Near(w0, w8, 1.0));
+    const auto mel = ComputeBandRanges(16, kRate, kFftSize, 100.0, 8000.0, FreqScale::Mel);
+    const auto log = ComputeBandRanges(16, kRate, kFftSize, 100.0, 8000.0, FreqScale::Log);
+    CHECK(mel[0].centerBin > log[0].centerBin);
+    CHECK(mel[0].centerBin < lin[0].centerBin);
+    // 預設參數與原本的 30 Hz–16 kHz 對數刻度相同
+    const auto def = ComputeBandRanges(24, kRate, kFftSize);
+    const auto same = ComputeBandRanges(24, kRate, kFftSize, 30.0, 16000.0, FreqScale::Log);
+    for (std::size_t i = 0; i < def.size(); ++i)
+        CHECK(def[i].firstBin == same[i].firstBin && def[i].lastBin == same[i].lastBin);
+    // 下限超過上限的一半：截斷
+    const auto clamped = ComputeBandRanges(8, kRate, kFftSize, 2000.0, 3000.0, FreqScale::Log);
+    CHECK(clamped.front().centerBin * bin_hz >= 1500.0 - 1e-6);
+}
+
+TEST_CASE("Spectrum: the dB ceiling sets the top of the range")
+{
+    const auto ranges = ComputeBandRanges(24, kRate, kFftSize);
+    const int bin = 85;
+    const int band = BandOfBin(ranges, bin);
+    const auto s = Sine(bin * kRate / kFftSize, std::pow(10.0, -35.0 / 20.0)); // −35 dB
+    auto level = [&](double maxDb)
+    {
+        SpectrumAnalyzer a;
+        a.Reset(kRate);
+        a.Push(s.data(), s.size());
+        AnalyzerParams p = Instant();
+        p.maxDb = maxDb;
+        SpectrumFrame f;
+        a.Analyze(p, 0.0, f);
+        return f.levels[band];
+    };
+    CHECK(Near(level(0.0), 0.5, 0.03));         // [−70, 0]
+    CHECK(Near(level(-20.0), 35.0 / 50.0, 0.03)); // [−70, −20]
+    CHECK(Near(level(10.0), 35.0 / 80.0, 0.03));  // [−70, 10]
+}
+
+TEST_CASE("Spectrum: peak average lags the raw peak and stays above the bar")
+{
+    const auto s = Sine(1000.0, 1.0);
+    auto run = [&](int average, std::vector<float>& peaks, std::vector<float>& levels)
+    {
+        SpectrumAnalyzer a;
+        a.Reset(kRate);
+        AnalyzerParams p;
+        p.attackMs = 0;
+        p.decayMs = 100;
+        p.peakHoldMs = 0;
+        p.peakFallSpeed = 2.0;
+        p.peakAverage = average;
+        SpectrumFrame f;
+        double t = 0.0;
+        for (int i = 0; i < 10; ++i, t += 10.0)
+        {
+            a.Push(s.data(), s.size());
+            a.Analyze(p, t, f);
+        }
+        for (int i = 0; i < 20; ++i, t += 10.0)
+        {
+            a.Push(nullptr, kFftSize);
+            a.Analyze(p, t, f);
+            const int band = 0;
+            (void)band;
+            float pk = 0.0f;
+            float lv = 0.0f;
+            for (int b = 0; b < f.bands; ++b)
+            {
+                pk = (std::max)(pk, f.peaks[b]);
+                lv = (std::max)(lv, f.levels[b]);
+            }
+            peaks.push_back(pk);
+            levels.push_back(lv);
+            for (int b = 0; b < f.bands; ++b)
+                CHECK(f.peaks[b] >= f.levels[b]);
+        }
+    };
+    std::vector<float> raw, raw_levels, avg, avg_levels;
+    run(1, raw, raw_levels);
+    run(10, avg, avg_levels);
+    CHECK(raw[5] < raw[0]); // 原始峰值已經在下落
+    CHECK(avg[5] > raw[5]); // 平均後下落得比較慢
+    CHECK(avg_levels[5] == raw_levels[5]); // 長條本身不受影響
+}
+
+TEST_CASE("SpectrumBuffer: interpolates both channels and passes the waveform through")
+{
+    SpectrumBuffer buf;
+    SpectrumFrame a;
+    a.bands = 4;
+    a.channels = 2;
+    a.timeMs = 0.0;
+    SpectrumFrame b = a;
+    b.timeMs = 10.0;
+    b.levels[0] = 1.0f;
+    b.rightLevels[1] = 1.0f;
+    b.wave.points = 3;
+    b.wave.channels = 1;
+    b.wave.samples[0][1] = 0.5f;
+    buf.Publish(a);
+    buf.Publish(b);
+    const SpectrumView v = buf.Sample(15.0);
+    CHECK(v.channels == 2);
+    CHECK(Near(v.levels[0], 0.5, 1e-6));
+    CHECK(Near(v.rightLevels[1], 0.5, 1e-6));
+    CHECK(Near(v.Levels(1)[1], 0.5, 1e-6));
+    CHECK(v.wave.points == 3 && v.wave.samples[0][1] == 0.5f);
 }

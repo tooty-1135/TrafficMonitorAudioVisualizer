@@ -120,58 +120,121 @@ BEGIN
     LTEXT           "", IDC_LAY_HELP, 7, 240, 406, 24, SS_NOPREFIX
 END
 
-IDD_PAGE_SPECTRUM DIALOGEX 0, 0, 330, 232
+IDD_PAGE_SPECTRUM DIALOGEX 0, 0, 420, 278
 STYLE DS_SETFONT | DS_FIXEDSYS | DS_CONTROL | WS_CHILD
 FONT 9, "Segoe UI", 400, 0, 0x1
 BEGIN
-    AUTOCHECKBOX    "", IDC_SPE_ENABLE, 7, 7, 150, 10, WS_TABSTOP
-    LTEXT           "", IDC_SPE_BANDS_LABEL, 7, 24, 55, 8
-    EDITTEXT        IDC_SPE_BANDS, 64, 22, 32, 12, ES_AUTOHSCROLL
-    LTEXT           "", IDC_SPE_BANDS_UNIT, 99, 24, 72, 8
-    LTEXT           "", IDC_SPE_BARW_LABEL, 175, 24, 55, 8
-    EDITTEXT        IDC_SPE_BARW, 232, 22, 32, 12, ES_AUTOHSCROLL
-    LTEXT           "", IDC_SPE_BARW_UNIT, 267, 24, 58, 8
-    LTEXT           "", IDC_SPE_BARGAP_LABEL, 7, 40, 55, 8
-    EDITTEXT        IDC_SPE_BARGAP, 64, 38, 32, 12, ES_AUTOHSCROLL
-    LTEXT           "", IDC_SPE_BARGAP_UNIT, 99, 40, 72, 8
-    LTEXT           "", IDC_SPE_RADIUS_LABEL, 175, 40, 55, 8
-    EDITTEXT        IDC_SPE_RADIUS, 232, 38, 32, 12, ES_AUTOHSCROLL
-    LTEXT           "", IDC_SPE_RADIUS_UNIT, 267, 40, 58, 8
-    LTEXT           "", IDC_SPE_MAXW_LABEL, 7, 56, 55, 8
-    EDITTEXT        IDC_SPE_MAXW, 64, 54, 32, 12, ES_AUTOHSCROLL
-    LTEXT           "", IDC_SPE_MAXW_UNIT, 99, 56, 72, 8
-    LTEXT           "", IDC_SPE_GAIN_LABEL, 175, 56, 55, 8
-    EDITTEXT        IDC_SPE_GAIN, 232, 54, 32, 12, ES_AUTOHSCROLL
-    LTEXT           "", IDC_SPE_GAIN_UNIT, 267, 56, 58, 8
-    LTEXT           "", IDC_SPE_FLOOR_LABEL, 7, 72, 55, 8
-    EDITTEXT        IDC_SPE_FLOOR, 64, 70, 32, 12, ES_AUTOHSCROLL
-    LTEXT           "", IDC_SPE_FLOOR_UNIT, 99, 72, 72, 8
-    LTEXT           "", IDC_SPE_BANDVALUE_LABEL, 175, 72, 55, 8
-    COMBOBOX        IDC_SPE_BANDVALUE, 232, 70, 70, 60, CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP
-    LTEXT           "", IDC_SPE_ATTACK_LABEL, 7, 88, 55, 8
-    EDITTEXT        IDC_SPE_ATTACK, 64, 86, 32, 12, ES_AUTOHSCROLL
-    LTEXT           "", IDC_SPE_ATTACK_UNIT, 99, 88, 72, 8
-    LTEXT           "", IDC_SPE_DECAY_LABEL, 175, 88, 55, 8
-    EDITTEXT        IDC_SPE_DECAY, 232, 86, 32, 12, ES_AUTOHSCROLL
-    LTEXT           "", IDC_SPE_DECAY_UNIT, 267, 88, 58, 8
-    AUTOCHECKBOX    "", IDC_SPE_PEAK, 7, 105, 150, 10, WS_TABSTOP
-    LTEXT           "", IDC_SPE_FALL_LABEL, 7, 122, 55, 8
-    EDITTEXT        IDC_SPE_FALL, 64, 120, 32, 12, ES_AUTOHSCROLL
-    LTEXT           "", IDC_SPE_FALL_UNIT, 99, 122, 72, 8
-    LTEXT           "", IDC_SPE_HOLD_LABEL, 175, 122, 55, 8
-    EDITTEXT        IDC_SPE_HOLD, 232, 120, 32, 12, ES_AUTOHSCROLL
-    LTEXT           "", IDC_SPE_HOLD_UNIT, 267, 122, 58, 8
-    LTEXT           "", IDC_SPE_COLORMODE_LABEL, 7, 142, 55, 8
-    COMBOBOX        IDC_SPE_COLORMODE, 64, 140, 120, 60, CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP
-    LTEXT           "", IDC_SPE_SOLID_LABEL, 7, 160, 55, 8
-    CONTROL         "", IDC_SPE_SOLID_BTN, "Button", BS_OWNERDRAW | WS_TABSTOP, 64, 158, 40, 14
-    LTEXT           "", IDC_SPE_BOTTOM_LABEL, 112, 160, 40, 8
-    CONTROL         "", IDC_SPE_BOTTOM_BTN, "Button", BS_OWNERDRAW | WS_TABSTOP, 154, 158, 40, 14
-    LTEXT           "", IDC_SPE_TOP_LABEL, 202, 160, 40, 8
-    CONTROL         "", IDC_SPE_TOP_BTN, "Button", BS_OWNERDRAW | WS_TABSTOP, 244, 158, 40, 14
-    LTEXT           "", IDC_SPE_PEAKCOLOR_LABEL, 7, 180, 55, 8
-    COMBOBOX        IDC_SPE_PEAKCOLOR, 64, 178, 120, 60, CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP
-    CONTROL         "", IDC_SPE_PEAKCOLOR_BTN, "Button", BS_OWNERDRAW | WS_TABSTOP, 190, 177, 40, 14
+    AUTOCHECKBOX    "", IDC_SPE_ENABLE, 7, 8, 150, 10, WS_TABSTOP
+    LTEXT           "", IDC_SPE_STYLE_LABEL, 212, 9, 62, 8
+    COMBOBOX        IDC_SPE_STYLE, 276, 7, 100, 80, CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP
+    GROUPBOX        "", IDC_SPE_COMMON_GROUP, 7, 22, 406, 166
+    LTEXT           "", IDC_SPE_BANDS_LABEL, 14, 35, 62, 8
+    EDITTEXT        IDC_SPE_BANDS, 78, 33, 32, 12, ES_AUTOHSCROLL
+    LTEXT           "", IDC_SPE_BANDS_UNIT, 113, 35, 96, 8
+    LTEXT           "", IDC_SPE_MAXW_LABEL, 212, 35, 62, 8
+    EDITTEXT        IDC_SPE_MAXW, 276, 33, 32, 12, ES_AUTOHSCROLL
+    LTEXT           "", IDC_SPE_MAXW_UNIT, 311, 35, 100, 8
+    LTEXT           "", IDC_SPE_GAIN_LABEL, 14, 50, 62, 8
+    EDITTEXT        IDC_SPE_GAIN, 78, 48, 32, 12, ES_AUTOHSCROLL
+    LTEXT           "", IDC_SPE_GAIN_UNIT, 113, 50, 96, 8
+    LTEXT           "", IDC_SPE_BANDVALUE_LABEL, 212, 50, 62, 8
+    COMBOBOX        IDC_SPE_BANDVALUE, 276, 48, 100, 80, CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP
+    LTEXT           "", IDC_SPE_FLOOR_LABEL, 14, 65, 62, 8
+    EDITTEXT        IDC_SPE_FLOOR, 78, 63, 32, 12, ES_AUTOHSCROLL
+    LTEXT           "", IDC_SPE_FLOOR_UNIT, 113, 65, 96, 8
+    LTEXT           "", IDC_SPE_MAXDB_LABEL, 212, 65, 62, 8
+    EDITTEXT        IDC_SPE_MAXDB, 276, 63, 32, 12, ES_AUTOHSCROLL
+    LTEXT           "", IDC_SPE_MAXDB_UNIT, 311, 65, 100, 8
+    LTEXT           "", IDC_SPE_ATTACK_LABEL, 14, 80, 62, 8
+    EDITTEXT        IDC_SPE_ATTACK, 78, 78, 32, 12, ES_AUTOHSCROLL
+    LTEXT           "", IDC_SPE_ATTACK_UNIT, 113, 80, 96, 8
+    LTEXT           "", IDC_SPE_DECAY_LABEL, 212, 80, 62, 8
+    EDITTEXT        IDC_SPE_DECAY, 276, 78, 32, 12, ES_AUTOHSCROLL
+    LTEXT           "", IDC_SPE_DECAY_UNIT, 311, 80, 100, 8
+    LTEXT           "", IDC_SPE_MINFREQ_LABEL, 14, 95, 62, 8
+    EDITTEXT        IDC_SPE_MINFREQ, 78, 93, 32, 12, ES_AUTOHSCROLL
+    LTEXT           "", IDC_SPE_MINFREQ_UNIT, 113, 95, 96, 8
+    LTEXT           "", IDC_SPE_MAXFREQ_LABEL, 212, 95, 62, 8
+    EDITTEXT        IDC_SPE_MAXFREQ, 276, 93, 32, 12, ES_AUTOHSCROLL
+    LTEXT           "", IDC_SPE_MAXFREQ_UNIT, 311, 95, 100, 8
+    LTEXT           "", IDC_SPE_SCALE_LABEL, 14, 110, 62, 8
+    COMBOBOX        IDC_SPE_SCALE, 78, 108, 100, 80, CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP
+    LTEXT           "", IDC_SPE_CHANNELS_LABEL, 212, 110, 62, 8
+    COMBOBOX        IDC_SPE_CHANNELS, 276, 108, 130, 80, CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP
+    LTEXT           "", IDC_SPE_COLORMODE_LABEL, 14, 125, 62, 8
+    COMBOBOX        IDC_SPE_COLORMODE, 78, 123, 120, 80, CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP
+    LTEXT           "", IDC_SPE_SOLID_LABEL, 212, 125, 62, 8
+    CONTROL         "", IDC_SPE_SOLID_BTN, "Button", BS_OWNERDRAW | WS_TABSTOP, 276, 122, 40, 14
+    LTEXT           "", IDC_SPE_BOTTOM_LABEL, 14, 141, 62, 8
+    CONTROL         "", IDC_SPE_BOTTOM_BTN, "Button", BS_OWNERDRAW | WS_TABSTOP, 78, 138, 40, 14
+    LTEXT           "", IDC_SPE_TOP_LABEL, 212, 141, 62, 8
+    CONTROL         "", IDC_SPE_TOP_BTN, "Button", BS_OWNERDRAW | WS_TABSTOP, 276, 138, 40, 14
+    AUTOCHECKBOX    "", IDC_SPE_PEAK, 14, 156, 190, 10, WS_TABSTOP
+    LTEXT           "", IDC_SPE_PEAKCOLOR_LABEL, 212, 157, 62, 8
+    COMBOBOX        IDC_SPE_PEAKCOLOR, 276, 155, 90, 80, CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP
+    CONTROL         "", IDC_SPE_PEAKCOLOR_BTN, "Button", BS_OWNERDRAW | WS_TABSTOP, 370, 154, 36, 14
+    LTEXT           "", IDC_SPE_HOLD_LABEL, 14, 172, 62, 8
+    EDITTEXT        IDC_SPE_HOLD, 78, 170, 32, 12, ES_AUTOHSCROLL
+    LTEXT           "", IDC_SPE_HOLD_UNIT, 113, 172, 96, 8
+    LTEXT           "", IDC_SPE_FALL_LABEL, 212, 172, 62, 8
+    EDITTEXT        IDC_SPE_FALL, 276, 170, 32, 12, ES_AUTOHSCROLL
+    LTEXT           "", IDC_SPE_FALL_UNIT, 311, 172, 100, 8
+    GROUPBOX        "", IDC_SPE_KIND_GROUP, 7, 190, 406, 86
+    LTEXT           "", IDC_SPE_BARW_LABEL, 14, 203, 62, 8
+    EDITTEXT        IDC_SPE_BARW, 78, 201, 32, 12, ES_AUTOHSCROLL
+    LTEXT           "", IDC_SPE_BARW_UNIT, 113, 203, 96, 8
+    LTEXT           "", IDC_SPE_BARGAP_LABEL, 212, 203, 62, 8
+    EDITTEXT        IDC_SPE_BARGAP, 276, 201, 32, 12, ES_AUTOHSCROLL
+    LTEXT           "", IDC_SPE_BARGAP_UNIT, 311, 203, 100, 8
+    LTEXT           "", IDC_SPE_RADIUS_LABEL, 14, 218, 62, 8
+    EDITTEXT        IDC_SPE_RADIUS, 78, 216, 32, 12, ES_AUTOHSCROLL
+    LTEXT           "", IDC_SPE_RADIUS_UNIT, 113, 218, 96, 8
+    LTEXT           "", IDC_SPE_MINBAR_LABEL, 212, 218, 62, 8
+    EDITTEXT        IDC_SPE_MINBAR, 276, 216, 32, 12, ES_AUTOHSCROLL
+    LTEXT           "", IDC_SPE_MINBAR_UNIT, 311, 218, 100, 8
+    LTEXT           "", IDC_SPE_MIRROR_LABEL, 14, 233, 62, 8
+    COMBOBOX        IDC_SPE_MIRROR, 78, 231, 130, 80, CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP
+    LTEXT           "", IDC_SPE_PEAKAVG_LABEL, 212, 233, 62, 8
+    EDITTEXT        IDC_SPE_PEAKAVG, 276, 231, 32, 12, ES_AUTOHSCROLL
+    LTEXT           "", IDC_SPE_PEAKAVG_UNIT, 311, 233, 100, 8
+    AUTOCHECKBOX    "", IDC_SPE_LED, 14, 247, 150, 10, WS_TABSTOP
+    LTEXT           "", IDC_SPE_LEDH_LABEL, 14, 263, 62, 8
+    EDITTEXT        IDC_SPE_LEDH, 78, 261, 32, 12, ES_AUTOHSCROLL
+    LTEXT           "", IDC_SPE_LEDH_UNIT, 113, 263, 96, 8
+    LTEXT           "", IDC_SPE_LEDGAP_LABEL, 212, 263, 62, 8
+    EDITTEXT        IDC_SPE_LEDGAP, 276, 261, 32, 12, ES_AUTOHSCROLL
+    LTEXT           "", IDC_SPE_LEDGAP_UNIT, 311, 263, 100, 8
+    LTEXT           "", IDC_SPE_LINEW_LABEL, 14, 203, 62, 8
+    EDITTEXT        IDC_SPE_LINEW, 78, 201, 32, 12, ES_AUTOHSCROLL
+    LTEXT           "", IDC_SPE_LINEW_UNIT, 113, 203, 96, 8
+    LTEXT           "", IDC_SPE_SMOOTH_LABEL, 212, 203, 62, 8
+    COMBOBOX        IDC_SPE_SMOOTH, 276, 201, 100, 80, CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP
+    LTEXT           "", IDC_SPE_FILL_LABEL, 14, 218, 62, 8
+    COMBOBOX        IDC_SPE_FILL, 78, 216, 100, 80, CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP
+    LTEXT           "", IDC_SPE_FILLA_LABEL, 212, 218, 62, 8
+    EDITTEXT        IDC_SPE_FILLA, 276, 216, 32, 12, ES_AUTOHSCROLL
+    LTEXT           "", IDC_SPE_FILLA_UNIT, 311, 218, 100, 8
+    AUTOCHECKBOX    "", IDC_SPE_LINEMIRROR, 14, 232, 300, 10, WS_TABSTOP
+    LTEXT           "", IDC_SPE_SGSEC_LABEL, 14, 203, 62, 8
+    EDITTEXT        IDC_SPE_SGSEC, 78, 201, 32, 12, ES_AUTOHSCROLL
+    LTEXT           "", IDC_SPE_SGSEC_UNIT, 113, 203, 96, 8
+    LTEXT           "", IDC_SPE_SGCOLOR_LABEL, 212, 203, 62, 8
+    COMBOBOX        IDC_SPE_SGCOLOR, 276, 201, 120, 80, CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP
+    LTEXT           "", IDC_SPE_GAMMA_LABEL, 14, 218, 62, 8
+    EDITTEXT        IDC_SPE_GAMMA, 78, 216, 32, 12, ES_AUTOHSCROLL
+    LTEXT           "", IDC_SPE_GAMMA_UNIT, 113, 218, 96, 8
+    LTEXT           "", IDC_SPE_SGBG_LABEL, 212, 218, 62, 8
+    COMBOBOX        IDC_SPE_SGBG, 276, 216, 130, 80, CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP
+    LTEXT           "", IDC_SPE_WAVEW_LABEL, 14, 203, 62, 8
+    EDITTEXT        IDC_SPE_WAVEW, 78, 201, 32, 12, ES_AUTOHSCROLL
+    LTEXT           "", IDC_SPE_WAVEW_UNIT, 113, 203, 96, 8
+    LTEXT           "", IDC_SPE_WAVEMS_LABEL, 212, 203, 62, 8
+    EDITTEXT        IDC_SPE_WAVEMS, 276, 201, 32, 12, ES_AUTOHSCROLL
+    LTEXT           "", IDC_SPE_WAVEMS_UNIT, 311, 203, 100, 8
+    AUTOCHECKBOX    "", IDC_SPE_WAVEFILL, 14, 217, 150, 10, WS_TABSTOP
+    LTEXT           "", IDC_SPE_WAVEFA_LABEL, 212, 218, 62, 8
+    EDITTEXT        IDC_SPE_WAVEFA, 276, 216, 32, 12, ES_AUTOHSCROLL
+    LTEXT           "", IDC_SPE_WAVEFA_UNIT, 311, 218, 100, 8
 END
 
 IDD_PAGE_IDLE DIALOGEX 0, 0, 330, 232
@@ -363,7 +426,7 @@ BEGIN
     IDC_LAY_PREVIEW_GROUP       "預覽（上：單行；下：雙行）"
     IDC_LAY_HELP                "工作列雙行：在 TrafficMonitor「任務欄設定 → 顯示項目」中，讓「雙行面板・上片」排在上行、「雙行面板・下片」緊接在後。主視窗：在皮膚的 layout_l 與 layout_s 中把兩片上下對齊擺放。版面模式只對媒體面板與媒體資訊有效。"
     IDC_SPE_ENABLE              "顯示頻譜"
-    IDC_SPE_BANDS_LABEL         "長條數："
+    IDC_SPE_BANDS_LABEL         "長條數／點數："
     IDC_SPE_BANDS_UNIT          "（4–64）"
     IDC_SPE_BARW_LABEL          "長條寬度："
     IDC_SPE_BARW_UNIT           "px（1–20）"
@@ -383,7 +446,7 @@ BEGIN
     IDC_SPE_DECAY_UNIT          "ms（20–3000）"
     IDC_SPE_BANDVALUE_LABEL     "頻段取值："
     IDC_SPE_BANDVALUE           "最大值|RMS"
-    IDC_SPE_PEAK                "顯示峰值點"
+    IDC_SPE_PEAK                "顯示峰值（長條的峰值點、線條的峰值線）"
     IDC_SPE_HOLD_LABEL          "保持時間："
     IDC_SPE_HOLD_UNIT           "ms（0–3000）"
     IDC_SPE_FALL_LABEL          "下落速度："
@@ -395,6 +458,55 @@ BEGIN
     IDC_SPE_TOP_LABEL           "頂部："
     IDC_SPE_PEAKCOLOR_LABEL     "峰值顏色："
     IDC_SPE_PEAKCOLOR           "跟隨頂部顏色|自訂"
+    IDC_SPE_STYLE_LABEL         "顯示種類："
+    IDC_SPE_STYLE               "長條|線條|頻譜圖|示波器"
+    IDC_SPE_COMMON_GROUP        "共用設定"
+    IDC_SPE_KIND_GROUP          "長條設定|線條設定|頻譜圖設定|示波器設定"
+    IDC_SPE_MAXDB_LABEL         "上限："
+    IDC_SPE_MAXDB_UNIT          "dB（−20～20）"
+    IDC_SPE_MINFREQ_LABEL       "最低頻率："
+    IDC_SPE_MINFREQ_UNIT        "Hz（10–2000）"
+    IDC_SPE_MAXFREQ_LABEL       "最高頻率："
+    IDC_SPE_MAXFREQ_UNIT        "Hz（1000–24000）"
+    IDC_SPE_SCALE_LABEL         "頻率刻度："
+    IDC_SPE_SCALE               "對數|Mel|線性"
+    IDC_SPE_CHANNELS_LABEL      "聲道："
+    IDC_SPE_CHANNELS            "混合|左右分開（上下，中線向外）|左右分開（左右各半）"
+    IDC_SPE_MIRROR_LABEL        "鏡像："
+    IDC_SPE_MIRROR              "無|上下對稱|左右對稱（低頻在中間）"
+    IDC_SPE_PEAKAVG_LABEL       "峰值平均："
+    IDC_SPE_PEAKAVG_UNIT        "次分析（1–30）"
+    IDC_SPE_LED                 "LED 分段"
+    IDC_SPE_LEDH_LABEL          "格高："
+    IDC_SPE_LEDH_UNIT           "px（1–20）"
+    IDC_SPE_LEDGAP_LABEL        "格距："
+    IDC_SPE_LEDGAP_UNIT         "px（0–10）"
+    IDC_SPE_MINBAR_LABEL        "最小高度："
+    IDC_SPE_MINBAR_UNIT         "px（0–10）"
+    IDC_SPE_LINEW_LABEL         "線寬："
+    IDC_SPE_LINEW_UNIT          "px（0.5–10）"
+    IDC_SPE_SMOOTH_LABEL        "線條形狀："
+    IDC_SPE_SMOOTH              "折線|平滑曲線"
+    IDC_SPE_LINEMIRROR          "上下對稱（由中線向外）"
+    IDC_SPE_FILL_LABEL          "填充："
+    IDC_SPE_FILL                "不填充|半透明|漸層"
+    IDC_SPE_FILLA_LABEL         "填充不透明度："
+    IDC_SPE_FILLA_UNIT          "%（0–100）"
+    IDC_SPE_SGSEC_LABEL         "時間範圍："
+    IDC_SPE_SGSEC_UNIT          "秒（1–60）"
+    IDC_SPE_SGCOLOR_LABEL       "色彩對應："
+    IDC_SPE_SGCOLOR             "熱度圖|灰階|沿用頻譜色彩"
+    IDC_SPE_GAMMA_LABEL         "亮度曲線："
+    IDC_SPE_GAMMA_UNIT          "gamma（0.2–5）"
+    IDC_SPE_SGBG_LABEL          "背景："
+    IDC_SPE_SGBG                "透明（音量越小越透明）|不透明"
+    IDC_SPE_WAVEW_LABEL         "線寬："
+    IDC_SPE_WAVEW_UNIT          "px（0.5–10）"
+    IDC_SPE_WAVEMS_LABEL        "時間長度："
+    IDC_SPE_WAVEMS_UNIT         "ms（5–500）"
+    IDC_SPE_WAVEFILL            "填充"
+    IDC_SPE_WAVEFA_LABEL        "填充不透明度："
+    IDC_SPE_WAVEFA_UNIT         "%（0–100）"
     IDC_IDL_COND_LABEL          "閒置條件："
     IDC_IDL_COND                "音訊靜音|沒有播放中的媒體|兩者皆成立"
     IDC_IDL_THRESH_LABEL        "靜音門檻："
@@ -551,7 +663,7 @@ BEGIN
     IDC_LAY_GAP                 "Keep gap|Skip gap"
     IDC_LAY_HELP                "Taskbar two lines: in TrafficMonitor's Taskbar Settings > Display Items, put Two-Line Panel (Top) on the upper row with Two-Line Panel (Bottom) right after it. Main window: place both slices aligned one above the other in the skin's layout_l and layout_s. Layout mode applies only to Media Panel and Media Info."
     IDC_SPE_ENABLE              "Show spectrum"
-    IDC_SPE_BANDS_LABEL         "Bars:"
+    IDC_SPE_BANDS_LABEL         "Bars / points:"
     IDC_SPE_BANDS_UNIT          "(4–64)"
     IDC_SPE_BARW_LABEL          "Bar width:"
     IDC_SPE_BARW_UNIT           "px (1–20)"
@@ -571,7 +683,7 @@ BEGIN
     IDC_SPE_DECAY_UNIT          "ms (20–3000)"
     IDC_SPE_BANDVALUE_LABEL     "Band value:"
     IDC_SPE_BANDVALUE           "Maximum|RMS"
-    IDC_SPE_PEAK                "Show peak dots"
+    IDC_SPE_PEAK                "Show peaks (dots on bars, a second line on Line)"
     IDC_SPE_HOLD_LABEL          "Peak hold:"
     IDC_SPE_HOLD_UNIT           "ms (0–3000)"
     IDC_SPE_FALL_LABEL          "Peak fall:"
@@ -583,6 +695,55 @@ BEGIN
     IDC_SPE_TOP_LABEL           "Top:"
     IDC_SPE_PEAKCOLOR_LABEL     "Peak color:"
     IDC_SPE_PEAKCOLOR           "Same as top color|Custom"
+    IDC_SPE_STYLE_LABEL         "Display:"
+    IDC_SPE_STYLE               "Bars|Line|Spectrogram|Waveform"
+    IDC_SPE_COMMON_GROUP        "Common settings"
+    IDC_SPE_KIND_GROUP          "Bars|Line|Spectrogram|Waveform"
+    IDC_SPE_MAXDB_LABEL         "Ceiling:"
+    IDC_SPE_MAXDB_UNIT          "dB (−20 to 20)"
+    IDC_SPE_MINFREQ_LABEL       "Lowest freq:"
+    IDC_SPE_MINFREQ_UNIT        "Hz (10–2000)"
+    IDC_SPE_MAXFREQ_LABEL       "Highest freq:"
+    IDC_SPE_MAXFREQ_UNIT        "Hz (1000–24000)"
+    IDC_SPE_SCALE_LABEL         "Freq scale:"
+    IDC_SPE_SCALE               "Logarithmic|Mel|Linear"
+    IDC_SPE_CHANNELS_LABEL      "Channels:"
+    IDC_SPE_CHANNELS            "Mixed|Split L/R (top/bottom, from center)|Split L/R (side by side)"
+    IDC_SPE_MIRROR_LABEL        "Mirror:"
+    IDC_SPE_MIRROR              "None|Vertical|Horizontal (bass in the middle)"
+    IDC_SPE_PEAKAVG_LABEL       "Peak average:"
+    IDC_SPE_PEAKAVG_UNIT        "analyses (1–30)"
+    IDC_SPE_LED                 "LED segments"
+    IDC_SPE_LEDH_LABEL          "Segment:"
+    IDC_SPE_LEDH_UNIT           "px (1–20)"
+    IDC_SPE_LEDGAP_LABEL        "Segment gap:"
+    IDC_SPE_LEDGAP_UNIT         "px (0–10)"
+    IDC_SPE_MINBAR_LABEL        "Min height:"
+    IDC_SPE_MINBAR_UNIT         "px (0–10)"
+    IDC_SPE_LINEW_LABEL         "Line width:"
+    IDC_SPE_LINEW_UNIT          "px (0.5–10)"
+    IDC_SPE_SMOOTH_LABEL        "Shape:"
+    IDC_SPE_SMOOTH              "Straight segments|Smooth curve"
+    IDC_SPE_LINEMIRROR          "Mirror vertically (from the center line)"
+    IDC_SPE_FILL_LABEL          "Fill:"
+    IDC_SPE_FILL                "None|Translucent|Gradient"
+    IDC_SPE_FILLA_LABEL         "Fill opacity:"
+    IDC_SPE_FILLA_UNIT          "% (0–100)"
+    IDC_SPE_SGSEC_LABEL         "Time span:"
+    IDC_SPE_SGSEC_UNIT          "s (1–60)"
+    IDC_SPE_SGCOLOR_LABEL       "Colors:"
+    IDC_SPE_SGCOLOR             "Heat|Grayscale|Spectrum colors"
+    IDC_SPE_GAMMA_LABEL         "Brightness:"
+    IDC_SPE_GAMMA_UNIT          "gamma (0.2–5)"
+    IDC_SPE_SGBG_LABEL          "Background:"
+    IDC_SPE_SGBG                "Transparent (quiet = see-through)|Opaque"
+    IDC_SPE_WAVEW_LABEL         "Line width:"
+    IDC_SPE_WAVEW_UNIT          "px (0.5–10)"
+    IDC_SPE_WAVEMS_LABEL        "Time span:"
+    IDC_SPE_WAVEMS_UNIT         "ms (5–500)"
+    IDC_SPE_WAVEFILL            "Fill"
+    IDC_SPE_WAVEFA_LABEL        "Fill opacity:"
+    IDC_SPE_WAVEFA_UNIT         "% (0–100)"
     IDC_IDL_COND_LABEL          "Idle when:"
     IDC_IDL_COND                "Audio is silent|No media is playing|Both"
     IDC_IDL_THRESH_LABEL        "Silence level:"

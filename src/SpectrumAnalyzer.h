@@ -19,6 +19,9 @@ inline constexpr int kMinBands = 4;
 inline constexpr int kMaxBands = 64;
 inline constexpr double kSpectrumMinHz = 30.0;
 inline constexpr double kSpectrumMaxHz = 16000.0;
+inline constexpr int kMaxChannels = 2;  // 左右聲道分開時
+inline constexpr int kWavePoints = 256; // 示波器每個聲道的點數上限
+inline constexpr int kMaxPeakAverage = 30;
 
 // 一個頻段涵蓋的 FFT bin：firstBin > lastBin 表示頻段內沒有任何 bin，改以 centerBin（可為小數）在相鄰 bin 間插值
 struct BandRange
@@ -28,8 +31,9 @@ struct BandRange
     double centerBin{};
 };
 
-// 在 30 Hz–16 kHz（不超過 Nyquist）之間依對數刻度切出 bands 個頻段（bands 截斷到 4–64）
-std::vector<BandRange> ComputeBandRanges(int bands, double sampleRate, int fftSize);
+// 在 minHz–maxHz（上限不超過 Nyquist，下限不超過上限的一半）之間依頻率刻度切出 bands 個頻段（bands 截斷到 4–64）
+std::vector<BandRange> ComputeBandRanges(int bands, double sampleRate, int fftSize, double minHz = kSpectrumMinHz,
+                                         double maxHz = kSpectrumMaxHz, FreqScale scale = FreqScale::Log);
 
 struct AnalyzerParams
 {
@@ -42,15 +46,32 @@ struct AnalyzerParams
     bool peakEnabled{ true };
     int peakHoldMs{ 500 };
     double peakFallSpeed{ 1.5 }; // 每秒下落幾倍頻譜高度
+    int peakAverage{ 1 };        // 輸出的峰值點 = 最近 N 次分析的峰值平均（不低於長條）
+    double minHz{ kSpectrumMinHz };
+    double maxHz{ kSpectrumMaxHz };
+    FreqScale scale{ FreqScale::Log };
+    double maxDb{ 0.0 };
 };
 AnalyzerParams MakeAnalyzerParams(const Config& cfg);
+
+// 示波器：最近一段時間的時域樣本（已乘增益、截斷到 [-1, 1]），每點是一小段樣本的平均
+struct WaveformData
+{
+    int points{};   // 0 = 沒有資料
+    int channels{}; // 1（單聲道）或 2（左、右）
+    std::array<std::array<float, kWavePoints>, kMaxChannels> samples{};
+};
 
 // 一次分析的結果（音訊執行緒產生）
 struct SpectrumFrame
 {
     int bands{};
+    int channels{ 1 };                     // 2：levels / peaks 是左聲道，right* 是右聲道
     std::array<float, kMaxBands> levels{}; // 0–1，已平滑
     std::array<float, kMaxBands> peaks{};  // 0–1；峰值點關閉時全為 0
+    std::array<float, kMaxBands> rightLevels{};
+    std::array<float, kMaxBands> rightPeaks{};
+    WaveformData wave;                     // 只有顯示種類是示波器時才有資料
     double rmsDb{ -200.0 };                // 分析窗內的整體 RMS（dBFS）
     double timeMs{};                       // NowMs() 時間
     bool idle{};                           // C.5 閒置判定的結果
@@ -76,7 +97,7 @@ public:
     void Analyze(const AnalyzerParams& params, double nowMs, SpectrumFrame& out);
 
 private:
-    void EnsureBands(int bands);
+    void EnsureBands(const AnalyzerParams& params, int bands);
 
     kiss_fftr_state* m_fft{};
     double m_sampleRate{ 48000.0 };
@@ -88,9 +109,16 @@ private:
     std::vector<float> m_mag;     // 正規化振幅：滿刻度正弦波 ≈ 1.0
     std::vector<BandRange> m_ranges;
     int m_rangeBands{};
+    double m_rangeMinHz{};
+    double m_rangeMaxHz{};
+    FreqScale m_rangeScale{};
     std::array<float, kMaxBands> m_levels{};
     std::array<float, kMaxBands> m_peaks{};
     std::array<double, kMaxBands> m_peakHoldUntil{};
+    // 峰值平均：最近 kMaxPeakAverage 次分析的峰值（環形）
+    std::array<std::array<float, kMaxPeakAverage>, kMaxBands> m_peakHistory{};
+    int m_peakHistoryPos{};
+    int m_peakHistoryCount{};
     double m_lastMs{};
     bool m_hasLast{};
 };
@@ -99,9 +127,16 @@ private:
 struct SpectrumView
 {
     int bands{};
+    int channels{ 1 }; // 2：levels / peaks 是左聲道，right* 是右聲道
     std::array<float, kMaxBands> levels{};
     std::array<float, kMaxBands> peaks{};
+    std::array<float, kMaxBands> rightLevels{};
+    std::array<float, kMaxBands> rightPeaks{};
+    WaveformData wave;
     bool idle{};
+
+    const std::array<float, kMaxBands>& Levels(int channel) const { return channel == 0 ? levels : rightLevels; }
+    const std::array<float, kMaxBands>& Peaks(int channel) const { return channel == 0 ? peaks : rightPeaks; }
 };
 
 // 音訊執行緒 → 繪圖端：保留最近兩次分析結果，繪圖端依幀時間在兩者之間線性插值（C.1「頻譜插值」）。

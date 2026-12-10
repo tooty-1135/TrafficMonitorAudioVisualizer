@@ -34,7 +34,34 @@ double ToDb(double magnitude)
 }
 } // namespace
 
-std::vector<BandRange> ComputeBandRanges(int bands, double sampleRate, int fftSize)
+namespace
+{
+// 頻率 ↔ 刻度上的位置（對數刻度另外處理）
+double ToScale(double hz, FreqScale scale)
+{
+    switch (scale)
+    {
+    case FreqScale::Mel: return 2595.0 * std::log10(1.0 + hz / 700.0);
+    case FreqScale::Linear: return hz;
+    case FreqScale::Log:
+    default: return std::log(hz);
+    }
+}
+
+double FromScale(double v, FreqScale scale)
+{
+    switch (scale)
+    {
+    case FreqScale::Mel: return 700.0 * (std::pow(10.0, v / 2595.0) - 1.0);
+    case FreqScale::Linear: return v;
+    case FreqScale::Log:
+    default: return std::exp(v);
+    }
+}
+} // namespace
+
+std::vector<BandRange> ComputeBandRanges(int bands, double sampleRate, int fftSize, double minHz, double maxHz,
+                                         FreqScale scale)
 {
     bands = std::clamp(bands, kMinBands, kMaxBands);
     std::vector<BandRange> ranges(static_cast<std::size_t>(bands));
@@ -43,14 +70,23 @@ std::vector<BandRange> ComputeBandRanges(int bands, double sampleRate, int fftSi
 
     const double bin_hz = sampleRate / fftSize;
     const int last_bin = fftSize / 2;
-    const double f_max = (std::min)(kSpectrumMaxHz, sampleRate / 2.0);
-    const double f_min = (std::min)(kSpectrumMinHz, f_max / 2.0);
-    const double ratio = f_max / f_min;
+    const double f_max = (std::min)((std::max)(maxHz, 1.0), sampleRate / 2.0);
+    const double f_min = std::clamp(minHz, 1.0, f_max / 2.0);
+    const double s_min = ToScale(f_min, scale);
+    const double s_max = ToScale(f_max, scale);
+    auto edge = [&](int i)
+    {
+        if (i == 0)
+            return f_min;
+        if (i == bands)
+            return f_max;
+        return FromScale(s_min + (s_max - s_min) * static_cast<double>(i) / bands, scale);
+    };
 
     for (int i = 0; i < bands; ++i)
     {
-        const double lo = f_min * std::pow(ratio, static_cast<double>(i) / bands);
-        const double hi = f_min * std::pow(ratio, static_cast<double>(i + 1) / bands);
+        const double lo = edge(i);
+        const double hi = edge(i + 1);
         BandRange& r = ranges[static_cast<std::size_t>(i)];
         // 頻段為 [lo, hi)；最後一個頻段包含上限
         r.firstBin = (std::max)(1, static_cast<int>(std::ceil(lo / bin_hz)));
@@ -74,6 +110,11 @@ AnalyzerParams MakeAnalyzerParams(const Config& cfg)
     p.peakEnabled = cfg.peakEnabled;
     p.peakHoldMs = cfg.peakHoldMs;
     p.peakFallSpeed = cfg.peakFallSpeed;
+    p.peakAverage = std::clamp(cfg.peakAverage, 1, kMaxPeakAverage);
+    p.minHz = cfg.minFreqHz;
+    p.maxHz = cfg.maxFreqHz;
+    p.scale = cfg.freqScale;
+    p.maxDb = cfg.maxDb;
     return p;
 }
 
@@ -107,6 +148,7 @@ void SpectrumAnalyzer::Reset(double sampleRate)
     m_levels.fill(0.0f);
     m_peaks.fill(0.0f);
     m_peakHoldUntil.fill(0.0);
+    m_peakHistoryCount = 0;
     m_hasLast = false;
 }
 
@@ -136,21 +178,26 @@ void SpectrumAnalyzer::Push(const float* mono, std::size_t count)
     }
 }
 
-void SpectrumAnalyzer::EnsureBands(int bands)
+void SpectrumAnalyzer::EnsureBands(const AnalyzerParams& params, int bands)
 {
-    if (bands == m_rangeBands)
+    if (bands == m_rangeBands && params.minHz == m_rangeMinHz && params.maxHz == m_rangeMaxHz &&
+        params.scale == m_rangeScale)
         return;
-    m_ranges = ComputeBandRanges(bands, m_sampleRate, kFftSize);
+    m_ranges = ComputeBandRanges(bands, m_sampleRate, kFftSize, params.minHz, params.maxHz, params.scale);
     m_rangeBands = bands;
+    m_rangeMinHz = params.minHz;
+    m_rangeMaxHz = params.maxHz;
+    m_rangeScale = params.scale;
     m_levels.fill(0.0f);
     m_peaks.fill(0.0f);
     m_peakHoldUntil.fill(0.0);
+    m_peakHistoryCount = 0;
 }
 
 void SpectrumAnalyzer::Analyze(const AnalyzerParams& params, double nowMs, SpectrumFrame& out)
 {
     const int bands = std::clamp(params.bands, kMinBands, kMaxBands);
-    EnsureBands(bands);
+    EnsureBands(params, bands);
 
     // 1. 由舊到新取出分析窗、計算 RMS、套用 Hann 窗
     double sum_sq = 0.0;
@@ -173,7 +220,9 @@ void SpectrumAnalyzer::Analyze(const AnalyzerParams& params, double nowMs, Spect
     double dt = m_hasLast ? std::clamp(nowMs - m_lastMs, 0.0, 1000.0) : 0.0;
     const double attack = SmoothingCoef(dt, params.attackMs);
     const double decay = SmoothingCoef(dt, params.decayMs);
-    const double floor_db = (std::min)(params.noiseFloorDb, -1.0);
+    const double max_db = params.maxDb;
+    const double floor_db = (std::min)(params.noiseFloorDb, max_db - 1.0);
+    const double range_db = max_db - floor_db;
 
     for (int b = 0; b < bands; ++b)
     {
@@ -202,8 +251,8 @@ void SpectrumAnalyzer::Analyze(const AnalyzerParams& params, double nowMs, Spect
             value = m_mag[k0] * (1.0 - t) + m_mag[k0 + 1] * t;
         }
 
-        // 4. [底噪, 0 dB] 線性映射到 0–1，乘上增益
-        const float target = Clamp01((ToDb(value) - floor_db) / -floor_db * params.gain);
+        // 4. [底噪, 上限] dB 線性映射到 0–1，乘上增益
+        const float target = Clamp01((ToDb(value) - floor_db) / range_db * params.gain);
 
         // 5. 時間平滑
         float& level = m_levels[b];
@@ -238,6 +287,26 @@ void SpectrumAnalyzer::Analyze(const AnalyzerParams& params, double nowMs, Spect
     out.levels = m_levels;
     out.peaks = m_peaks;
     out.timeMs = nowMs;
+
+    // 7. 峰值平均：最近 N 次的峰值平均，不低於目前的長條（峰值點才會在長條上方）
+    m_peakHistoryPos = (m_peakHistoryPos + 1) % kMaxPeakAverage;
+    m_peakHistoryCount = (std::min)(m_peakHistoryCount + 1, kMaxPeakAverage);
+    for (int b = 0; b < bands; ++b)
+        m_peakHistory[b][m_peakHistoryPos] = m_peaks[b];
+    const int n = (std::min)(std::clamp(params.peakAverage, 1, kMaxPeakAverage), m_peakHistoryCount);
+    if (n > 1 && params.peakEnabled)
+    {
+        for (int b = 0; b < bands; ++b)
+        {
+            float sum = 0.0f;
+            for (int k = 0; k < n; ++k)
+                sum += m_peakHistory[b][(m_peakHistoryPos + kMaxPeakAverage - k) % kMaxPeakAverage];
+            float avg = sum / static_cast<float>(n);
+            if (avg < kSnapToZero)
+                avg = 0.0f;
+            out.peaks[b] = (std::max)(avg, m_levels[b]);
+        }
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -273,20 +342,32 @@ SpectrumView SpectrumBuffer::Sample(double nowMs) const
 
     SpectrumView view;
     view.bands = curr.bands;
+    view.channels = curr.channels;
     view.idle = curr.idle;
     view.levels = curr.levels;
     view.peaks = curr.peaks;
+    view.rightLevels = curr.rightLevels;
+    view.rightPeaks = curr.rightPeaks;
+    view.wave = curr.wave; // 示波器不插值：最新的樣本就是要顯示的內容
 
     const double interval = curr.timeMs - prev.timeMs;
-    if (!has_prev || prev.bands != curr.bands || interval <= 0.0)
+    if (!has_prev || prev.bands != curr.bands || prev.channels != curr.channels || interval <= 0.0)
         return view;
 
     // prev 在 curr.timeMs 顯示，curr 在 curr.timeMs + 間隔時完整顯示
     const float t = static_cast<float>(std::clamp((nowMs - curr.timeMs) / interval, 0.0, 1.0));
-    for (int b = 0; b < curr.bands; ++b)
+    auto lerp = [&](std::array<float, kMaxBands>& out, const std::array<float, kMaxBands>& a,
+                    const std::array<float, kMaxBands>& b)
     {
-        view.levels[b] = prev.levels[b] + (curr.levels[b] - prev.levels[b]) * t;
-        view.peaks[b] = prev.peaks[b] + (curr.peaks[b] - prev.peaks[b]) * t;
+        for (int i = 0; i < curr.bands; ++i)
+            out[i] = a[i] + (b[i] - a[i]) * t;
+    };
+    lerp(view.levels, prev.levels, curr.levels);
+    lerp(view.peaks, prev.peaks, curr.peaks);
+    if (curr.channels > 1)
+    {
+        lerp(view.rightLevels, prev.rightLevels, curr.rightLevels);
+        lerp(view.rightPeaks, prev.rightPeaks, curr.rightPeaks);
     }
     return view;
 }

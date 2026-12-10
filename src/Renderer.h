@@ -13,7 +13,9 @@
 #include "SliceLayout.h"
 #include "SpectrumAnalyzer.h"
 
+#include <array>
 #include <cstdint>
+#include <deque>
 #include <memory>
 #include <string>
 #include <vector>
@@ -27,7 +29,8 @@ inline constexpr int kCoverSafeMargin96 = 2;
 // 狀態圖示寬度相對於項目高度的比例
 inline constexpr double kStatusIconHeightRatio = 0.5;
 
-// 頻譜實際佔用的寬度（px）：長條數 ×（寬 + 間距）− 間距，不超過總寬度上限。
+// 頻譜實際佔用的寬度（px）：長條數 ×（寬 + 間距）− 間距，不超過總寬度上限；
+// 長條以外的顯示種類直接使用總寬度上限。
 // widthOverride（96 DPI px，> 0 時）：取代總寬度上限（版面元素的寬度覆寫）。
 int SpectrumWidthPx(const Config& cfg, int dpi, int widthOverride = 0);
 // 文字保留的寬度（px）：widthOverride（96 DPI px，> 0 時）或「文字最大寬度」
@@ -48,10 +51,37 @@ int ComputeItemWidthPx(ItemKind kind, const Config& cfg, int itemHeightPx, int d
 // 版面模式（4.2）：自動 = 項目高度 ≥ 2 × 單行文字高度 + 上下邊距時使用雙行
 bool UseDoubleLine(LayoutMode mode, int heightPx, float lineHeightPx, int dpi);
 
-// 頻譜長條：area 內由下往上畫，可容納的長條比頻段少時把相鄰頻段合併（取最大值）。
+// 頻譜圖的歷史：每個繪圖情境的每個項目各一份（4.5），只在 UI 執行緒使用。
+// 每次繪製加入當時的頻譜，繪製時依「經過時間」把每一欄放到對應的 x，捲動速度與幀率無關。
+class SpectrogramHistory
+{
+public:
+    struct Column
+    {
+        double timeMs{}; // 這一欄從此時開始，到下一欄為止
+        int bands{};
+        int channels{ 1 };
+        std::array<std::array<float, kMaxBands>, kMaxChannels> levels{};
+    };
+    static constexpr size_t kMaxColumns = 4096;
+
+    // 同一時間（同一幀）只加入一次；超過 rangeMs 的舊資料丟棄；間隔不到半個 px 的欄合併（取最大值）
+    void Add(double timeMs, const SpectrumView& view, double rangeMs, int widthPx);
+    void Clear();
+    const std::deque<Column>& Columns() const { return m_columns; }
+    std::vector<uint32_t>& Pixels() { return m_pixels; } // 繪製用的暫存
+
+private:
+    std::deque<Column> m_columns;
+    std::vector<uint32_t> m_pixels;
+};
+
+// 頻譜（C.3）：依顯示種類繪製長條、線條、頻譜圖或示波器；左右聲道分開時分成上下或左右兩塊。
+// 長條：area 內由下往上畫，可容納的長條比頻段少時把相鄰頻段合併（取最大值）。
 // 閒置且行為是「顯示基準底線」時只畫 1–2 px 的基準線。
+// history：頻譜圖的歷史（nullptr 時頻譜圖不畫內容，例如皮膚預覽）。
 void RenderSpectrum(Gdiplus::Graphics& g, const Gdiplus::RectF& area, const SpectrumView& spectrum, const Config& cfg,
-                    const ItemDrawInfo& info);
+                    const ItemDrawInfo& info, SpectrogramHistory* history = nullptr);
 
 // 繪圖端使用的媒體內容：模板已展開，空的結果已換成「無媒體時的提示文字」（A.4）
 struct MediaView
@@ -109,6 +139,7 @@ struct RenderInputs
     CoverCache& covers;
     MarqueeStore* marquees{};   // nullptr：不捲動，放不下的文字以省略號結尾（皮膚預覽）
     const SliceCanvas* slice{}; // 已配對的切片：依畫布繪製自己的那一段（4.6.4）；nullptr = 未配對
+    SpectrogramHistory* spectrogram{}; // 這個項目在這個繪圖情境的頻譜圖歷史；nullptr = 不保留歷史
 };
 
 struct RenderResult

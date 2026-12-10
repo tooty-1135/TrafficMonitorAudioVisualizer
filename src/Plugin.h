@@ -119,6 +119,8 @@ private:
         SpectrumView view;
     };
     std::array<FrameSpectrumCache, kDrawTargetCount> m_frameSpectrum{}; // UI 執行緒
+    // 頻譜圖的歷史：每個繪圖情境的每個項目各一份（UI 執行緒）
+    std::array<std::array<SpectrogramHistory, kItemCount>, kDrawTargetCount> m_spectrograms;
 
     // ---- 模組 A：媒體資訊（GSMTC 執行緒 → 快照 → 繪圖端）----
     MediaSession m_media;
