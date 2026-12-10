@@ -138,7 +138,11 @@ public:
     }
 
     HFONT Get() const { return m_font.get(); }
-    int LineHeight() const { return m_tm.tmHeight; }
+    // 版面用的行高（雙行判定、縮小字型）：字型的行距，與先前 GDI+ 的 Font::GetHeight 相同。
+    // GDI 的 tmHeight 含內部行距，在 Microsoft YaHei UI 這類字型上明顯偏大，不適合拿來判斷放不放得下兩行。
+    float LineHeight() const { return m_lineHeight; }
+    // 文字儲存格高度：繪製時以它垂直置中
+    int CellHeight() const { return m_tm.tmHeight; }
     // 跑馬燈用來判斷字型是否改變（改變就重新量測）
     float SizeKey() const { return static_cast<float>(m_current.lfHeight); }
 
@@ -147,13 +151,13 @@ public:
     {
         if (m_current.lfHeight != m_base.lfHeight)
             Select(m_base);
-        const int line = LineHeight();
-        if (line <= 0 || line <= rowHeight)
+        const float line = LineHeight();
+        if (line <= 0.0f || line <= static_cast<float>(rowHeight))
             return;
         // 字身高度 = 儲存格高度 − 內部行距
         const float em_px = static_cast<float>(m_tm.tmHeight - m_tm.tmInternalLeading);
         const float min_px = kMinDoubleLineFontPt * static_cast<float>(m_dpi) / 72.0f;
-        float target = em_px * static_cast<float>(rowHeight) / static_cast<float>(line);
+        float target = em_px * static_cast<float>(rowHeight) / line;
         if (target < min_px)
             target = min_px;
         const int px = static_cast<int>(std::lround(target));
@@ -192,6 +196,14 @@ private:
         m_font = std::move(font); // 舊字型已經選出，可以刪除
         m_current = lf;
         GetTextMetricsW(m_dc.get(), &m_tm);
+        m_lineHeight = static_cast<float>(m_tm.tmHeight);
+        Gdiplus::Font gf(m_dc.get(), m_font.get()); // 記憶體 DC 為 96 DPI，字型大小以像素換算
+        if (gf.GetLastStatus() == Gdiplus::Ok)
+        {
+            const float h = gf.GetHeight(96.0f);
+            if (h > 0.0f)
+                m_lineHeight = h;
+        }
     }
 
     int m_dpi;
@@ -201,6 +213,7 @@ private:
     LOGFONTW m_base{};
     LOGFONTW m_current{};
     TEXTMETRICW m_tm{};
+    float m_lineHeight{};
 };
 
 // 兩端淡出：把 PARGB 圖層左右 fade px 內的像素（四個通道都是預乘值）依距離等比例縮小
@@ -269,7 +282,7 @@ void DrawGdiText(Gdiplus::Graphics& g, const ItemFont& font, const std::wstring&
     }
     else
     {
-        const int y = (h - font.LineHeight()) / 2;
+        const int y = (h - font.CellHeight()) / 2;
         for (int sx : starts)
             ExtTextOutW(dc, sx, y, 0, nullptr, text.c_str(), static_cast<UINT>(text.size()), nullptr);
     }
@@ -349,7 +362,7 @@ public:
     // 這一片在畫布上實際可見的範圍：範圍外的元素不畫
     void SetVisible(const RECT& visible) { m_visible = visible; }
 
-    float LineHeight() const { return static_cast<float>(m_font.LineHeight()); }
+    float LineHeight() const { return m_font.LineHeight(); }
     RenderResult& Result() { return m_result; }
 
     // ---- 各種內容 ----

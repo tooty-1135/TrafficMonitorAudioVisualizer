@@ -47,7 +47,8 @@ struct Painted
 };
 
 // 在不透明的深灰背景上畫一個項目（rect 只用來決定寬高；切片的位置由 RenderInputs::slice 決定）
-Painted Paint(ItemKind kind, int w, int h, const RenderInputs& in, double frameMs = 0.0, long long frame = 0)
+Painted Paint(ItemKind kind, int w, int h, const RenderInputs& in, double frameMs = 0.0, long long frame = 0,
+              HFONT font = nullptr)
 {
     Painted out;
     out.w = w;
@@ -66,7 +67,7 @@ Painted Paint(ItemKind kind, int w, int h, const RenderInputs& in, double frameM
     info.frame = frame;
     info.frameTimeMs = frameMs;
     info.textColor = RGB(255, 255, 255);
-    info.font = nullptr; // 後備字型 Segoe UI 12 px
+    info.font = font; // nullptr：後備字型 Segoe UI 12 px
     info.dpi = 96;
     DibSurface scratch;
     {
@@ -461,6 +462,23 @@ TEST_CASE("Layout: double-line MediaInfo centers line 1 when line 2 is empty")
     CHECK(one.result.doubleLine);
     CHECK(two.MeanChangedY() > 15.0); // 兩行：上下都有字
     CHECK(std::abs(one.MeanChangedY() - 20.0) < 4.0); // 只有第一行：垂直置中
+}
+
+TEST_CASE("Layout: auto double line uses the font line spacing, not the GDI cell height")
+{
+    // Microsoft YaHei UI 8pt（宿主預設工作列字型）：GDI tmHeight 16 px（含 5 px 內部行距），行距約 14 px。
+    // 34 px 高的工作列項目要能放下兩行（2 × 14 + 2 × 2 ≤ 34），用 tmHeight 判定會退回單行。
+    HFONT yahei = CreateFontW(-11, 0, 0, 0, FW_NORMAL, 0, 0, 0, DEFAULT_CHARSET, 0, 0, 0, 0, L"Microsoft YaHei UI");
+    CHECK(yahei != nullptr);
+    Config cfg;
+    const SpectrumView spectrum = SampleSpectrum();
+    CoverCache covers;
+    const MediaView media = SampleMedia();
+    const Painted p = Paint(ItemKind::MediaPanel, 200, 34,
+                            RenderInputs{ .cfg = cfg, .spectrum = spectrum, .media = media, .covers = covers }, 0.0, 0,
+                            yahei);
+    CHECK(p.result.doubleLine);
+    DeleteObject(yahei);
 }
 
 TEST_CASE("Layout: text is drawn with GDI coverage in the text color")
