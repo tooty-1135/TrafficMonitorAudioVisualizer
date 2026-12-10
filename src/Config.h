@@ -31,6 +31,41 @@ enum class IdleBehavior { Baseline, Collapse, Hide };
 
 inline constexpr int kPanelElementCount = 4;
 
+// 數值設定的合法範圍（第 10 節）：設定檔讀取與設定視窗共用
+struct IntRange
+{
+    int lo;
+    int hi;
+};
+struct DoubleRange
+{
+    double lo;
+    double hi;
+};
+namespace limits
+{
+inline constexpr IntRange kTextMaxWidth{ 40, 600 };
+inline constexpr IntRange kMarqueeSpeed{ 5, 200 };
+inline constexpr DoubleRange kMarqueePause{ 0.0, 10.0 };
+inline constexpr IntRange kMarqueeGap{ 0, 200 };
+inline constexpr IntRange kCoverRadius{ 0, 20 };
+inline constexpr IntRange kPadding{ 0, 20 };
+inline constexpr IntRange kSpacing{ 0, 20 };
+inline constexpr IntRange kBands{ 4, 64 };
+inline constexpr IntRange kBarWidth{ 1, 20 };
+inline constexpr IntRange kBarGap{ 0, 10 };
+inline constexpr IntRange kBarRadius{ 0, 10 };
+inline constexpr IntRange kSpectrumMaxWidth{ 20, 600 };
+inline constexpr DoubleRange kGain{ 0.1, 10.0 };
+inline constexpr DoubleRange kNoiseFloorDb{ -100.0, -30.0 };
+inline constexpr IntRange kAttackMs{ 0, 500 };
+inline constexpr IntRange kDecayMs{ 20, 3000 };
+inline constexpr IntRange kPeakHoldMs{ 0, 3000 };
+inline constexpr DoubleRange kPeakFallSpeed{ 0.1, 10.0 };
+inline constexpr DoubleRange kSilenceThresholdDb{ -90.0, -20.0 };
+inline constexpr IntRange kIdleDelaySec{ 0, 30 };
+} // namespace limits
+
 struct PanelElementSlot
 {
     PanelElement element{};

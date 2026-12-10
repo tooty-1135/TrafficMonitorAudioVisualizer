@@ -480,39 +480,69 @@ std::wstring AudioVisualizerPlugin::SliceStatusText(DrawTarget target, UiLanguag
     }
 }
 
-// 設定視窗在第 11 節步驟 6 實作；目前顯示診斷資訊，並可直接開啟設定檔編輯
+// 三個入口（插件管理、插件命令、雙擊）共用同一個對話框（5.1）
 bool AudioVisualizerPlugin::OpenSettings(HWND parent)
 {
-    if (m_settingsOpen)
-        return false;
-    m_settingsOpen = true;
-    struct ResetFlag
-    {
-        bool& flag;
-        ~ResetFlag() { flag = false; }
-    } reset{ m_settingsOpen };
+    ITrafficMonitor* app = m_app.load();
+    const OptionsDialogHost host{
+        .currentConfig = [this] { return m_config.Get(); },
+        .apply = [this](Config cfg) { return ApplySettings(std::move(cfg)); },
+        .resolveLanguage = [app](const Config& cfg)
+        { return ResolveUiLanguage(cfg.language, app != nullptr ? app->GetLanguageId() : 0); },
+        .mediaFields = [this](const Config& cfg, UiLanguage lang) { return CurrentFieldValues(cfg, lang); },
+        .infoText = [this](UiLanguage lang) { return SettingsInfoText(lang); },
+        .sliceStatus = [this](UiLanguage lang)
+        {
+            std::wstring taskbar = SliceStatusText(DrawTarget::Taskbar, lang);
+            std::wstring main = SliceStatusText(DrawTarget::MainWindow, lang);
+            return std::vformat(Str(IDS_DIAG_SLICES, lang), std::make_wformat_args(taskbar, main));
+        },
+        .configPath = m_config.Path(),
+        .hostApi = m_hostApi.load(),
+    };
+    return RunOptionsDialog(parent, host);
+}
 
-    const auto lang = Language();
+// 「套用」「確定」：原子替換設定並寫檔（5.2）。從插件命令或雙擊開啟時宿主不會收到 OR_OPTION_CHANGED，
+// 所以由插件自己重繪；工作列寬度由宿主每秒重讀，雙行獨佔也在下一次讀取時生效。
+bool AudioVisualizerPlugin::ApplySettings(Config cfg)
+{
+    const bool saved = m_config.Apply(std::move(cfg));
+    UpdateLanguage();
+    m_repaint.RequestFrame();
+    InvalidateAllHostWindows();
+    DebugLog(L"設定已套用{}：{}", saved ? L"" : L"（寫入設定檔失敗）", m_config.Path());
+    return saved;
+}
+
+void AudioVisualizerPlugin::InvalidateAllHostWindows()
+{
+    m_hosts.RefreshFromHost();
+    for (HostWindow w : { HostWindow::Main, HostWindow::Taskbar })
+        if (HWND hwnd = m_hosts.Get(w))
+            InvalidateRect(hwnd, nullptr, FALSE);
+}
+
+std::wstring AudioVisualizerPlugin::SettingsInfoText(UiLanguage lang) const
+{
     ITrafficMonitor* app = m_app.load();
     std::wstring version = AV_VERSION_WSTR;
     std::wstring host_version = (app != nullptr && app->GetVersion() != nullptr) ? app->GetVersion() : L"?";
     int host_api = m_hostApi.load();
-    const std::wstring& host_desc = Str(host_api >= 1 ? IDS_HOST_API8 : IDS_HOST_LEGACY, lang);
+    std::wstring host_desc = Str(host_api >= 1 ? IDS_HOST_API8 : IDS_HOST_LEGACY, lang);
     std::wstring path = m_config.Path();
-    auto hwnd_text = [&](HWND h)
-    { return h != nullptr ? std::format(L"0x{:X}", reinterpret_cast<std::uintptr_t>(h)) : Str(IDS_WINDOW_NOT_FOUND, lang); };
-    std::wstring main_text = hwnd_text(m_hosts.Get(HostWindow::Main));
-    std::wstring taskbar_text = hwnd_text(m_hosts.Get(HostWindow::Taskbar));
-
     std::wstring diagnostics = DiagnosticsText(lang);
+    return std::vformat(Str(IDS_INFO_FORMAT, lang),
+                        std::make_wformat_args(version, host_version, host_api, host_desc, path, diagnostics));
+}
 
-    std::wstring body = std::vformat(Str(IDS_SETTINGS_PLACEHOLDER, lang),
-                                     std::make_wformat_args(version, host_version, host_api, host_desc, path, main_text,
-                                                            taskbar_text, diagnostics));
-    int answer = MessageBoxW(parent, body.c_str(), Str(IDS_SETTINGS_TITLE, lang).c_str(), MB_YESNO | MB_ICONINFORMATION);
-    if (answer == IDYES && !path.empty())
-        ShellExecuteW(parent, L"open", path.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
-    return false;
+std::optional<MediaFieldValues> AudioVisualizerPlugin::CurrentFieldValues(const Config& cfg, UiLanguage lang) const
+{
+    const auto snapshot = m_media.Snapshot();
+    if (!snapshot->hasSession)
+        return std::nullopt;
+    return MakeMediaFieldValues(*snapshot, AppDisplayName(*snapshot, cfg, lang),
+                                Str(StatusTextId(snapshot->status), lang));
 }
 
 } // namespace av

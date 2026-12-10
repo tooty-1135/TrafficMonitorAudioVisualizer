@@ -8,6 +8,182 @@ LANGUAGE LANG_NEUTRAL, SUBLANG_NEUTRAL
 
 IDI_PLUGIN ICON "res/AudioVisualizer.ico"
 
+// ---------------------------------------------------------------------------
+// 設定視窗（規格第 5 節）。控制項文字在執行期依介面語言從字串表載入（字串 ID = 控制項 ID）。
+// ---------------------------------------------------------------------------
+IDD_OPTIONS DIALOGEX 0, 0, 352, 286
+STYLE DS_SETFONT | DS_MODALFRAME | DS_FIXEDSYS | DS_CENTER | WS_POPUP | WS_CAPTION | WS_SYSMENU
+EXSTYLE WS_EX_CONTROLPARENT
+CAPTION ""
+FONT 9, "Segoe UI", 400, 0, 0x1
+BEGIN
+    CONTROL         "", IDC_TAB, "SysTabControl32", WS_TABSTOP, 7, 7, 338, 250
+    DEFPUSHBUTTON   "", IDOK, 185, 264, 50, 14
+    PUSHBUTTON      "", IDCANCEL, 240, 264, 50, 14
+    PUSHBUTTON      "", IDC_APPLY, 295, 264, 50, 14
+END
+
+IDD_PAGE_GENERAL DIALOGEX 0, 0, 330, 232
+STYLE DS_SETFONT | DS_FIXEDSYS | DS_CONTROL | WS_CHILD
+FONT 9, "Segoe UI", 400, 0, 0x1
+BEGIN
+    AUTOCHECKBOX    "", IDC_GEN_DBLCLICK, 7, 7, 316, 10, WS_TABSTOP
+    LTEXT           "", IDC_GEN_FPS_LABEL, 7, 25, 80, 8
+    COMBOBOX        IDC_GEN_FPS, 90, 23, 110, 80, CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP
+    LTEXT           "", IDC_GEN_LANG_LABEL, 7, 43, 80, 8
+    COMBOBOX        IDC_GEN_LANG, 90, 41, 150, 80, CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP
+    AUTOCHECKBOX    "", IDC_GEN_TEXTCOLOR, 7, 61, 80, 10, WS_TABSTOP
+    CONTROL         "", IDC_GEN_TEXTCOLOR_BTN, "Button", BS_OWNERDRAW | WS_TABSTOP, 90, 59, 40, 14
+    LTEXT           "", IDC_GEN_TEXTCOLOR_NOTE, 136, 61, 187, 16
+    GROUPBOX        "", IDC_GEN_INFO_GROUP, 7, 82, 316, 146
+    EDITTEXT        IDC_GEN_INFO, 14, 94, 302, 108, ES_MULTILINE | ES_READONLY | ES_AUTOVSCROLL | WS_VSCROLL | NOT WS_TABSTOP
+    PUSHBUTTON      "", IDC_GEN_OPEN_INI, 14, 208, 100, 14
+END
+
+IDD_PAGE_MEDIA DIALOGEX 0, 0, 330, 232
+STYLE DS_SETFONT | DS_FIXEDSYS | DS_CONTROL | WS_CHILD
+FONT 9, "Segoe UI", 400, 0, 0x1
+BEGIN
+    AUTOCHECKBOX    "", IDC_MED_TEXT, 7, 7, 150, 10, WS_TABSTOP
+    LTEXT           "", IDC_MED_SINGLE_LABEL, 7, 24, 72, 8
+    EDITTEXT        IDC_MED_SINGLE, 82, 22, 190, 12, ES_AUTOHSCROLL
+    PUSHBUTTON      "", IDC_MED_SINGLE_INS, 276, 21, 47, 14
+    LTEXT           "", IDC_MED_LINE1_LABEL, 7, 40, 72, 8
+    EDITTEXT        IDC_MED_LINE1, 82, 38, 190, 12, ES_AUTOHSCROLL
+    PUSHBUTTON      "", IDC_MED_LINE1_INS, 276, 37, 47, 14
+    LTEXT           "", IDC_MED_LINE2_LABEL, 7, 56, 72, 8
+    EDITTEXT        IDC_MED_LINE2, 82, 54, 190, 12, ES_AUTOHSCROLL
+    PUSHBUTTON      "", IDC_MED_LINE2_INS, 276, 53, 47, 14
+    LTEXT           "", IDC_MED_PREVIEW_LABEL, 7, 72, 72, 8
+    LTEXT           "", IDC_MED_PREVIEW, 82, 72, 241, 26, SS_LEFTNOWORDWRAP | SS_NOPREFIX
+    LTEXT           "", IDC_MED_NOMEDIA_LABEL, 7, 104, 72, 8
+    EDITTEXT        IDC_MED_NOMEDIA, 82, 102, 241, 12, ES_AUTOHSCROLL
+    LTEXT           "", IDC_MED_MAXW_LABEL, 7, 122, 72, 8
+    EDITTEXT        IDC_MED_MAXW, 82, 120, 34, 12, ES_AUTOHSCROLL
+    LTEXT           "", IDC_MED_MAXW_UNIT, 120, 122, 76, 8
+    LTEXT           "", IDC_MED_SPEED_LABEL, 7, 138, 72, 8
+    EDITTEXT        IDC_MED_SPEED, 82, 136, 34, 12, ES_AUTOHSCROLL
+    LTEXT           "", IDC_MED_SPEED_UNIT, 120, 138, 76, 8
+    LTEXT           "", IDC_MED_PAUSE_LABEL, 200, 138, 50, 8
+    EDITTEXT        IDC_MED_PAUSE, 252, 136, 30, 12, ES_AUTOHSCROLL
+    LTEXT           "", IDC_MED_PAUSE_UNIT, 285, 138, 40, 8
+    LTEXT           "", IDC_MED_GAP_LABEL, 7, 154, 72, 8
+    EDITTEXT        IDC_MED_GAP, 82, 152, 34, 12, ES_AUTOHSCROLL
+    LTEXT           "", IDC_MED_GAP_UNIT, 120, 154, 76, 8
+    AUTOCHECKBOX    "", IDC_MED_FADE, 200, 153, 123, 10, WS_TABSTOP
+    AUTOCHECKBOX    "", IDC_MED_COVER, 7, 172, 72, 10, WS_TABSTOP
+    LTEXT           "", IDC_MED_RADIUS_LABEL, 82, 173, 36, 8
+    EDITTEXT        IDC_MED_RADIUS, 120, 171, 30, 12, ES_AUTOHSCROLL
+    LTEXT           "", IDC_MED_RADIUS_UNIT, 153, 173, 60, 8
+    AUTOCHECKBOX    "", IDC_MED_ICON, 7, 190, 72, 10, WS_TABSTOP
+    LTEXT           "", IDC_MED_ICONCOLOR_LABEL, 82, 191, 36, 8
+    COMBOBOX        IDC_MED_ICONCOLOR, 120, 189, 110, 60, CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP
+END
+
+IDD_PAGE_LAYOUT DIALOGEX 0, 0, 330, 232
+STYLE DS_SETFONT | DS_FIXEDSYS | DS_CONTROL | WS_CHILD
+FONT 9, "Segoe UI", 400, 0, 0x1
+BEGIN
+    LTEXT           "", IDC_LAY_ITEM_LABEL, 7, 8, 60, 8
+    COMBOBOX        IDC_LAY_ITEM, 70, 6, 140, 100, CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP
+    AUTOCHECKBOX    "", IDC_LAY_EXCL, 7, 24, 316, 10, WS_TABSTOP
+    LTEXT           "", IDC_LAY_EXCL_NOTE, 19, 35, 304, 8, SS_NOPREFIX
+    LTEXT           "", IDC_LAY_MODE_LABEL, 7, 51, 60, 8
+    COMBOBOX        IDC_LAY_MODE, 70, 49, 90, 60, CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP
+    LTEXT           "", IDC_LAY_PAD_LABEL, 7, 67, 60, 8
+    EDITTEXT        IDC_LAY_PAD, 70, 65, 30, 12, ES_AUTOHSCROLL
+    LTEXT           "", IDC_LAY_PAD_UNIT, 103, 67, 24, 8
+    LTEXT           "", IDC_LAY_SPACE_LABEL, 130, 67, 50, 8
+    EDITTEXT        IDC_LAY_SPACE, 182, 65, 30, 12, ES_AUTOHSCROLL
+    LTEXT           "", IDC_LAY_SPACE_UNIT, 215, 67, 24, 8
+    GROUPBOX        "", IDC_LAY_PANEL_GROUP, 7, 84, 150, 84
+    CONTROL         "", IDC_LAY_PANEL_LIST, "SysListView32", LVS_REPORT | LVS_SINGLESEL | LVS_SHOWSELALWAYS | LVS_NOCOLUMNHEADER | LVS_NOSORTHEADER | WS_BORDER | WS_TABSTOP, 14, 97, 88, 64
+    PUSHBUTTON      "", IDC_LAY_UP, 106, 97, 44, 14
+    PUSHBUTTON      "", IDC_LAY_DOWN, 106, 115, 44, 14
+    GROUPBOX        "", IDC_LAY_DOUBLE_GROUP, 163, 84, 160, 84
+    LTEXT           "", IDC_LAY_COVER_LABEL, 170, 98, 44, 8
+    COMBOBOX        IDC_LAY_COVER, 216, 96, 100, 60, CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP
+    LTEXT           "", IDC_LAY_LINE1_LABEL, 170, 114, 44, 8
+    COMBOBOX        IDC_LAY_LINE1, 216, 112, 100, 60, CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP
+    LTEXT           "", IDC_LAY_LINE2_LABEL, 170, 130, 44, 8
+    COMBOBOX        IDC_LAY_LINE2, 216, 128, 100, 60, CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP
+    LTEXT           "", IDC_LAY_GAP_LABEL, 170, 146, 44, 8
+    COMBOBOX        IDC_LAY_GAP, 216, 144, 100, 60, CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP
+    LTEXT           "", IDC_LAY_STATUS, 7, 174, 316, 18, SS_NOPREFIX
+    LTEXT           "", IDC_LAY_HELP, 7, 196, 316, 34, SS_NOPREFIX
+END
+
+IDD_PAGE_SPECTRUM DIALOGEX 0, 0, 330, 232
+STYLE DS_SETFONT | DS_FIXEDSYS | DS_CONTROL | WS_CHILD
+FONT 9, "Segoe UI", 400, 0, 0x1
+BEGIN
+    AUTOCHECKBOX    "", IDC_SPE_ENABLE, 7, 7, 150, 10, WS_TABSTOP
+    LTEXT           "", IDC_SPE_BANDS_LABEL, 7, 24, 55, 8
+    EDITTEXT        IDC_SPE_BANDS, 64, 22, 32, 12, ES_AUTOHSCROLL
+    LTEXT           "", IDC_SPE_BANDS_UNIT, 99, 24, 72, 8
+    LTEXT           "", IDC_SPE_BARW_LABEL, 175, 24, 55, 8
+    EDITTEXT        IDC_SPE_BARW, 232, 22, 32, 12, ES_AUTOHSCROLL
+    LTEXT           "", IDC_SPE_BARW_UNIT, 267, 24, 58, 8
+    LTEXT           "", IDC_SPE_BARGAP_LABEL, 7, 40, 55, 8
+    EDITTEXT        IDC_SPE_BARGAP, 64, 38, 32, 12, ES_AUTOHSCROLL
+    LTEXT           "", IDC_SPE_BARGAP_UNIT, 99, 40, 72, 8
+    LTEXT           "", IDC_SPE_RADIUS_LABEL, 175, 40, 55, 8
+    EDITTEXT        IDC_SPE_RADIUS, 232, 38, 32, 12, ES_AUTOHSCROLL
+    LTEXT           "", IDC_SPE_RADIUS_UNIT, 267, 40, 58, 8
+    LTEXT           "", IDC_SPE_MAXW_LABEL, 7, 56, 55, 8
+    EDITTEXT        IDC_SPE_MAXW, 64, 54, 32, 12, ES_AUTOHSCROLL
+    LTEXT           "", IDC_SPE_MAXW_UNIT, 99, 56, 72, 8
+    LTEXT           "", IDC_SPE_GAIN_LABEL, 175, 56, 55, 8
+    EDITTEXT        IDC_SPE_GAIN, 232, 54, 32, 12, ES_AUTOHSCROLL
+    LTEXT           "", IDC_SPE_GAIN_UNIT, 267, 56, 58, 8
+    LTEXT           "", IDC_SPE_FLOOR_LABEL, 7, 72, 55, 8
+    EDITTEXT        IDC_SPE_FLOOR, 64, 70, 32, 12, ES_AUTOHSCROLL
+    LTEXT           "", IDC_SPE_FLOOR_UNIT, 99, 72, 72, 8
+    LTEXT           "", IDC_SPE_BANDVALUE_LABEL, 175, 72, 55, 8
+    COMBOBOX        IDC_SPE_BANDVALUE, 232, 70, 70, 60, CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP
+    LTEXT           "", IDC_SPE_ATTACK_LABEL, 7, 88, 55, 8
+    EDITTEXT        IDC_SPE_ATTACK, 64, 86, 32, 12, ES_AUTOHSCROLL
+    LTEXT           "", IDC_SPE_ATTACK_UNIT, 99, 88, 72, 8
+    LTEXT           "", IDC_SPE_DECAY_LABEL, 175, 88, 55, 8
+    EDITTEXT        IDC_SPE_DECAY, 232, 86, 32, 12, ES_AUTOHSCROLL
+    LTEXT           "", IDC_SPE_DECAY_UNIT, 267, 88, 58, 8
+    AUTOCHECKBOX    "", IDC_SPE_PEAK, 7, 105, 150, 10, WS_TABSTOP
+    LTEXT           "", IDC_SPE_FALL_LABEL, 7, 122, 55, 8
+    EDITTEXT        IDC_SPE_FALL, 64, 120, 32, 12, ES_AUTOHSCROLL
+    LTEXT           "", IDC_SPE_FALL_UNIT, 99, 122, 72, 8
+    LTEXT           "", IDC_SPE_HOLD_LABEL, 175, 122, 55, 8
+    EDITTEXT        IDC_SPE_HOLD, 232, 120, 32, 12, ES_AUTOHSCROLL
+    LTEXT           "", IDC_SPE_HOLD_UNIT, 267, 122, 58, 8
+    LTEXT           "", IDC_SPE_COLORMODE_LABEL, 7, 142, 55, 8
+    COMBOBOX        IDC_SPE_COLORMODE, 64, 140, 120, 60, CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP
+    LTEXT           "", IDC_SPE_SOLID_LABEL, 7, 160, 55, 8
+    CONTROL         "", IDC_SPE_SOLID_BTN, "Button", BS_OWNERDRAW | WS_TABSTOP, 64, 158, 40, 14
+    LTEXT           "", IDC_SPE_BOTTOM_LABEL, 112, 160, 40, 8
+    CONTROL         "", IDC_SPE_BOTTOM_BTN, "Button", BS_OWNERDRAW | WS_TABSTOP, 154, 158, 40, 14
+    LTEXT           "", IDC_SPE_TOP_LABEL, 202, 160, 40, 8
+    CONTROL         "", IDC_SPE_TOP_BTN, "Button", BS_OWNERDRAW | WS_TABSTOP, 244, 158, 40, 14
+    LTEXT           "", IDC_SPE_PEAKCOLOR_LABEL, 7, 180, 55, 8
+    COMBOBOX        IDC_SPE_PEAKCOLOR, 64, 178, 120, 60, CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP
+    CONTROL         "", IDC_SPE_PEAKCOLOR_BTN, "Button", BS_OWNERDRAW | WS_TABSTOP, 190, 177, 40, 14
+END
+
+IDD_PAGE_IDLE DIALOGEX 0, 0, 330, 232
+STYLE DS_SETFONT | DS_FIXEDSYS | DS_CONTROL | WS_CHILD
+FONT 9, "Segoe UI", 400, 0, 0x1
+BEGIN
+    LTEXT           "", IDC_IDL_COND_LABEL, 7, 8, 70, 8
+    COMBOBOX        IDC_IDL_COND, 80, 6, 150, 60, CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP
+    LTEXT           "", IDC_IDL_THRESH_LABEL, 7, 26, 70, 8
+    EDITTEXT        IDC_IDL_THRESH, 80, 24, 36, 12, ES_AUTOHSCROLL
+    LTEXT           "", IDC_IDL_THRESH_UNIT, 120, 26, 110, 8
+    LTEXT           "", IDC_IDL_DELAY_LABEL, 7, 42, 70, 8
+    EDITTEXT        IDC_IDL_DELAY, 80, 40, 36, 12, ES_AUTOHSCROLL
+    LTEXT           "", IDC_IDL_DELAY_UNIT, 120, 42, 110, 8
+    LTEXT           "", IDC_IDL_BEHAVIOR_LABEL, 7, 60, 70, 8
+    COMBOBOX        IDC_IDL_BEHAVIOR, 80, 58, 150, 60, CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP
+    LTEXT           "", IDC_IDL_NOTE, 7, 80, 316, 48, SS_NOPREFIX
+END
+
 VS_VERSION_INFO VERSIONINFO
  FILEVERSION AV_VERSION_MAJOR, AV_VERSION_MINOR, AV_VERSION_PATCH, 0
  PRODUCTVERSION AV_VERSION_MAJOR, AV_VERSION_MINOR, AV_VERSION_PATCH, 0
@@ -46,7 +222,6 @@ BEGIN
     IDS_PLUGIN_DESCRIPTION      "在主視窗與工作列顯示系統媒體資訊（曲目、演出者、封面）與即時音訊頻譜。"
     IDS_CMD_SETTINGS            "音訊視覺化設定…"
     IDS_SETTINGS_TITLE          "音訊視覺化"
-    IDS_SETTINGS_PLACEHOLDER    "設定視窗尚未完成，目前請直接編輯設定檔。\n\n插件版本：{}\nTrafficMonitor：{}（ITrafficMonitor API {}）\n{}\n\n設定檔：\n{}\n\n主視窗：{}\n工作列視窗：{}\n\n{}\n\n要開啟設定檔嗎？存檔後約 1 秒內自動套用。"
     IDS_HOST_API8               "宿主支援 API 8：可以使用工作列雙行獨佔。"
     IDS_HOST_LEGACY             "宿主為 1.86（API 7）：工作列雙行請使用切片組（雙行面板・上片／下片）。"
     IDS_WINDOW_NOT_FOUND        "（未找到）"
@@ -82,6 +257,134 @@ BEGIN
     IDS_ITEM_AUDIO_SPECTRUM     "音訊頻譜"
     IDS_ITEM_MEDIA_PANEL_TOP    "雙行面板・上片"
     IDS_ITEM_MEDIA_PANEL_BOTTOM "雙行面板・下片"
+    IDS_OK                      "確定"
+    IDS_CANCEL                  "取消"
+    IDS_TAB_GENERAL             "一般"
+    IDS_TAB_MEDIA               "媒體資訊"
+    IDS_TAB_LAYOUT              "版面"
+    IDS_TAB_SPECTRUM            "頻譜"
+    IDS_TAB_IDLE                "閒置行為"
+    IDS_ELEM_COVER              "封面"
+    IDS_ELEM_ICON               "狀態圖示"
+    IDS_ELEM_TEXT               "文字"
+    IDS_ELEM_SPECTRUM           "頻譜"
+    IDS_EXCL_API8               "變更後最多 1 秒生效。"
+    IDS_EXCL_LEGACY             "需要 API 8 的 TrafficMonitor；1.86 請改用切片組（雙行面板・上片／下片）。"
+    IDS_EXCL_SLICE              "切片固定不獨佔，由上下兩片組成雙行。"
+    IDS_INFO_FORMAT             "插件版本：{}\nTrafficMonitor：{}（ITrafficMonitor API {}）\n{}\n\n設定檔：{}\n\n{}"
+    IDS_PREVIEW_FORMAT          "單行：{}\n第一行：{}\n第二行：{}"
+    IDS_PREVIEW_EMPTY           "（空白）"
+    IDS_PREVIEW_NO_MEDIA        "目前沒有媒體工作階段，播放音樂後即可預覽。"
+    IDS_SAVE_FAILED             "設定已套用，但無法寫入設定檔：\n{}"
+    IDS_INVALID_VALUE           "請輸入 {} 到 {} 之間的數值。"
+    IDS_PH_FIRST                "{title}\t標題"
+    1071                        "{artist}\t演出者"
+    1072                        "{album}\t專輯"
+    1073                        "{album_artist}\t專輯演出者"
+    1074                        "{subtitle}\t副標題"
+    1075                        "{track}\t曲目編號"
+    1076                        "{total_tracks}\t總曲目數"
+    1077                        "{genres}\t類型"
+    1078                        "{app}\t來源 App"
+    1079                        "{status}\t播放狀態"
+    IDS_PH_SECTION              "[ ]\t可選區段（其中的欄位為空時整段移除）"
+    IDC_APPLY                   "套用(&A)"
+    IDC_GEN_DBLCLICK            "在本插件的項目上雙擊時開啟設定（取代 TrafficMonitor 的雙擊動作）"
+    IDC_GEN_FPS_LABEL           "重繪幀率："
+    IDC_GEN_FPS                 "15 FPS|30 FPS|60 FPS（較耗電）"
+    IDC_GEN_LANG_LABEL          "介面語言："
+    IDC_GEN_LANG                "自動（跟隨 TrafficMonitor）|繁體中文|English"
+    IDC_GEN_TEXTCOLOR           "自訂文字顏色"
+    IDC_GEN_TEXTCOLOR_NOTE      "未勾選時使用 TrafficMonitor 的文字顏色。"
+    IDC_GEN_INFO_GROUP          "資訊"
+    IDC_GEN_OPEN_INI            "開啟設定檔…"
+    IDC_MED_TEXT                "顯示媒體文字"
+    IDC_MED_SINGLE_LABEL        "單行模板："
+    IDC_MED_SINGLE_INS          "插入 ▾"
+    IDC_MED_LINE1_LABEL         "雙行第一行："
+    IDC_MED_LINE1_INS           "插入 ▾"
+    IDC_MED_LINE2_LABEL         "雙行第二行："
+    IDC_MED_LINE2_INS           "插入 ▾"
+    IDC_MED_PREVIEW_LABEL       "預覽："
+    IDC_MED_NOMEDIA_LABEL       "無媒體提示："
+    IDC_MED_MAXW_LABEL          "文字最大寬度："
+    IDC_MED_MAXW_UNIT           "px（40–600）"
+    IDC_MED_SPEED_LABEL         "跑馬燈速度："
+    IDC_MED_SPEED_UNIT          "px/秒（5–200）"
+    IDC_MED_PAUSE_LABEL         "起點停頓："
+    IDC_MED_PAUSE_UNIT          "秒（0–10）"
+    IDC_MED_GAP_LABEL           "循環間距："
+    IDC_MED_GAP_UNIT            "px（0–200）"
+    IDC_MED_FADE                "跑馬燈兩端淡出"
+    IDC_MED_COVER               "顯示封面"
+    IDC_MED_RADIUS_LABEL        "圓角："
+    IDC_MED_RADIUS_UNIT         "px（0–20）"
+    IDC_MED_ICON                "顯示狀態圖示"
+    IDC_MED_ICONCOLOR_LABEL     "顏色："
+    IDC_MED_ICONCOLOR           "跟隨文字顏色|跟隨頻譜顏色"
+    IDC_LAY_ITEM_LABEL          "設定項目："
+    IDC_LAY_EXCL                "工作列雙行獨佔（獨佔一欄、跨兩行）"
+    IDC_LAY_MODE_LABEL          "版面模式："
+    IDC_LAY_MODE                "自動|強制單行|強制雙行"
+    IDC_LAY_PAD_LABEL           "左右內距："
+    IDC_LAY_PAD_UNIT            "px"
+    IDC_LAY_SPACE_LABEL         "元素間距："
+    IDC_LAY_SPACE_UNIT          "px"
+    IDC_LAY_PANEL_GROUP         "媒體面板・單行元素"
+    IDC_LAY_UP                  "上移"
+    IDC_LAY_DOWN                "下移"
+    IDC_LAY_DOUBLE_GROUP        "雙行版面（媒體面板與切片共用）"
+    IDC_LAY_COVER_LABEL         "封面："
+    IDC_LAY_COVER               "不顯示|左側跨兩行|右側跨兩行"
+    IDC_LAY_LINE1_LABEL         "第一行："
+    IDC_LAY_LINE1               "狀態圖示 + 第一行模板|第二行模板|頻譜|無"
+    IDC_LAY_LINE2_LABEL         "第二行："
+    IDC_LAY_LINE2               "狀態圖示 + 第一行模板|第二行模板|頻譜|無"
+    IDC_LAY_GAP_LABEL           "切片間隙："
+    IDC_LAY_GAP                 "保留間隙|跳過間隙"
+    IDC_LAY_HELP                "工作列雙行：在 TrafficMonitor「任務欄設定 → 顯示項目」中，讓「雙行面板・上片」排在上行、「雙行面板・下片」緊接在後。主視窗：在皮膚的 layout_l 與 layout_s 中把兩片上下對齊擺放。版面模式只對媒體面板與媒體資訊有效。"
+    IDC_SPE_ENABLE              "顯示頻譜"
+    IDC_SPE_BANDS_LABEL         "長條數："
+    IDC_SPE_BANDS_UNIT          "（4–64）"
+    IDC_SPE_BARW_LABEL          "長條寬度："
+    IDC_SPE_BARW_UNIT           "px（1–20）"
+    IDC_SPE_BARGAP_LABEL        "長條間距："
+    IDC_SPE_BARGAP_UNIT         "px（0–10）"
+    IDC_SPE_RADIUS_LABEL        "長條圓角："
+    IDC_SPE_RADIUS_UNIT         "px（0–10）"
+    IDC_SPE_MAXW_LABEL          "總寬度上限："
+    IDC_SPE_MAXW_UNIT           "px（20–600）"
+    IDC_SPE_GAIN_LABEL          "增益："
+    IDC_SPE_GAIN_UNIT           "倍（0.1–10）"
+    IDC_SPE_FLOOR_LABEL         "底噪："
+    IDC_SPE_FLOOR_UNIT          "dB（−100～−30）"
+    IDC_SPE_ATTACK_LABEL        "上升時間："
+    IDC_SPE_ATTACK_UNIT         "ms（0–500）"
+    IDC_SPE_DECAY_LABEL         "下降時間："
+    IDC_SPE_DECAY_UNIT          "ms（20–3000）"
+    IDC_SPE_BANDVALUE_LABEL     "頻段取值："
+    IDC_SPE_BANDVALUE           "最大值|RMS"
+    IDC_SPE_PEAK                "顯示峰值點"
+    IDC_SPE_HOLD_LABEL          "保持時間："
+    IDC_SPE_HOLD_UNIT           "ms（0–3000）"
+    IDC_SPE_FALL_LABEL          "下落速度："
+    IDC_SPE_FALL_UNIT           "倍高度/秒（0.1–10）"
+    IDC_SPE_COLORMODE_LABEL     "色彩模式："
+    IDC_SPE_COLORMODE           "單色|雙色漸層|跟隨文字顏色"
+    IDC_SPE_SOLID_LABEL         "單色："
+    IDC_SPE_BOTTOM_LABEL        "底部："
+    IDC_SPE_TOP_LABEL           "頂部："
+    IDC_SPE_PEAKCOLOR_LABEL     "峰值顏色："
+    IDC_SPE_PEAKCOLOR           "跟隨頂部顏色|自訂"
+    IDC_IDL_COND_LABEL          "閒置條件："
+    IDC_IDL_COND                "音訊靜音|沒有播放中的媒體|兩者皆成立"
+    IDC_IDL_THRESH_LABEL        "靜音門檻："
+    IDC_IDL_THRESH_UNIT         "dBFS（−90～−20）"
+    IDC_IDL_DELAY_LABEL         "延遲："
+    IDC_IDL_DELAY_UNIT          "秒（0–30）"
+    IDC_IDL_BEHAVIOR_LABEL      "閒置時："
+    IDC_IDL_BEHAVIOR            "顯示基準底線|收合頻譜|完全隱藏"
+    IDC_IDL_NOTE                "條件持續超過延遲時間才進入閒置，恢復時立即退出。主視窗的寬度由皮膚決定，「收合頻譜」與「完全隱藏」在主視窗只會不繪製，不會改變佔位寬度。"
 END
 
 // ---------------------------------------------------------------------------
@@ -95,7 +398,6 @@ BEGIN
     IDS_PLUGIN_DESCRIPTION      "Shows system media info (title, artist, cover) and a live audio spectrum in the main window and the taskbar."
     IDS_CMD_SETTINGS            "Audio Visualizer Settings..."
     IDS_SETTINGS_TITLE          "Audio Visualizer"
-    IDS_SETTINGS_PLACEHOLDER    "The settings dialog is not finished yet; please edit the settings file directly.\n\nPlugin version: {}\nTrafficMonitor: {} (ITrafficMonitor API {})\n{}\n\nSettings file:\n{}\n\nMain window: {}\nTaskbar window: {}\n\n{}\n\nOpen the settings file now? Changes apply about 1 second after saving."
     IDS_HOST_API8               "Host supports API 8: the taskbar exclusive two-line mode is available."
     IDS_HOST_LEGACY             "Host is 1.86 (API 7): use the slice pair (Two-Line Panel Top / Bottom) for two lines on the taskbar."
     IDS_WINDOW_NOT_FOUND        "(not found)"
@@ -131,4 +433,132 @@ BEGIN
     IDS_ITEM_AUDIO_SPECTRUM     "Audio Spectrum"
     IDS_ITEM_MEDIA_PANEL_TOP    "Two-Line Panel (Top)"
     IDS_ITEM_MEDIA_PANEL_BOTTOM "Two-Line Panel (Bottom)"
+    IDS_OK                      "OK"
+    IDS_CANCEL                  "Cancel"
+    IDS_TAB_GENERAL             "General"
+    IDS_TAB_MEDIA               "Media Info"
+    IDS_TAB_LAYOUT              "Layout"
+    IDS_TAB_SPECTRUM            "Spectrum"
+    IDS_TAB_IDLE                "Idle"
+    IDS_ELEM_COVER              "Cover"
+    IDS_ELEM_ICON               "Status icon"
+    IDS_ELEM_TEXT               "Text"
+    IDS_ELEM_SPECTRUM           "Spectrum"
+    IDS_EXCL_API8               "Takes effect within 1 second."
+    IDS_EXCL_LEGACY             "Requires an API 8 TrafficMonitor; on 1.86 use the slice pair (Two-Line Panel Top / Bottom)."
+    IDS_EXCL_SLICE              "Slices never take a column alone; the top and bottom slices form the two lines."
+    IDS_INFO_FORMAT             "Plugin version: {}\nTrafficMonitor: {} (ITrafficMonitor API {})\n{}\n\nSettings file: {}\n\n{}"
+    IDS_PREVIEW_FORMAT          "Single line: {}\nLine 1: {}\nLine 2: {}"
+    IDS_PREVIEW_EMPTY           "(empty)"
+    IDS_PREVIEW_NO_MEDIA        "No media session right now; start playing something to see a preview."
+    IDS_SAVE_FAILED             "The settings were applied but could not be saved to:\n{}"
+    IDS_INVALID_VALUE           "Enter a value between {} and {}."
+    IDS_PH_FIRST                "{title}\tTitle"
+    1071                        "{artist}\tArtist"
+    1072                        "{album}\tAlbum"
+    1073                        "{album_artist}\tAlbum artist"
+    1074                        "{subtitle}\tSubtitle"
+    1075                        "{track}\tTrack number"
+    1076                        "{total_tracks}\tTotal tracks"
+    1077                        "{genres}\tGenres"
+    1078                        "{app}\tSource app"
+    1079                        "{status}\tPlayback status"
+    IDS_PH_SECTION              "[ ]\tOptional section (removed when a field inside is empty)"
+    IDC_APPLY                   "&Apply"
+    IDC_GEN_DBLCLICK            "Double-click a plugin item to open settings (replaces TrafficMonitor's double-click action)"
+    IDC_GEN_FPS_LABEL           "Frame rate:"
+    IDC_GEN_FPS                 "15 FPS|30 FPS|60 FPS (uses more power)"
+    IDC_GEN_LANG_LABEL          "Language:"
+    IDC_GEN_LANG                "Auto (follow TrafficMonitor)|繁體中文|English"
+    IDC_GEN_TEXTCOLOR           "Custom text color"
+    IDC_GEN_TEXTCOLOR_NOTE      "When unchecked, TrafficMonitor's text color is used."
+    IDC_GEN_INFO_GROUP          "Information"
+    IDC_GEN_OPEN_INI            "Open settings file..."
+    IDC_MED_TEXT                "Show media text"
+    IDC_MED_SINGLE_LABEL        "Single line:"
+    IDC_MED_SINGLE_INS          "Insert ▾"
+    IDC_MED_LINE1_LABEL         "Two-line, line 1:"
+    IDC_MED_LINE1_INS           "Insert ▾"
+    IDC_MED_LINE2_LABEL         "Two-line, line 2:"
+    IDC_MED_LINE2_INS           "Insert ▾"
+    IDC_MED_PREVIEW_LABEL       "Preview:"
+    IDC_MED_NOMEDIA_LABEL       "No-media text:"
+    IDC_MED_MAXW_LABEL          "Max text width:"
+    IDC_MED_MAXW_UNIT           "px (40–600)"
+    IDC_MED_SPEED_LABEL         "Scroll speed:"
+    IDC_MED_SPEED_UNIT          "px/s (5–200)"
+    IDC_MED_PAUSE_LABEL         "Start pause:"
+    IDC_MED_PAUSE_UNIT          "s (0–10)"
+    IDC_MED_GAP_LABEL           "Loop gap:"
+    IDC_MED_GAP_UNIT            "px (0–200)"
+    IDC_MED_FADE                "Fade scrolling edges"
+    IDC_MED_COVER               "Show cover"
+    IDC_MED_RADIUS_LABEL        "Radius:"
+    IDC_MED_RADIUS_UNIT         "px (0–20)"
+    IDC_MED_ICON                "Show status icon"
+    IDC_MED_ICONCOLOR_LABEL     "Color:"
+    IDC_MED_ICONCOLOR           "Follow text color|Follow spectrum color"
+    IDC_LAY_ITEM_LABEL          "Item:"
+    IDC_LAY_EXCL                "Taskbar exclusive two-line (own column, spans both rows)"
+    IDC_LAY_MODE_LABEL          "Layout mode:"
+    IDC_LAY_MODE                "Auto|Single line|Two lines"
+    IDC_LAY_PAD_LABEL           "Padding:"
+    IDC_LAY_PAD_UNIT            "px"
+    IDC_LAY_SPACE_LABEL         "Spacing:"
+    IDC_LAY_SPACE_UNIT          "px"
+    IDC_LAY_PANEL_GROUP         "Media Panel, single line"
+    IDC_LAY_UP                  "Up"
+    IDC_LAY_DOWN                "Down"
+    IDC_LAY_DOUBLE_GROUP        "Two-line layout (panel and slices)"
+    IDC_LAY_COVER_LABEL         "Cover:"
+    IDC_LAY_COVER               "Hidden|Left, both rows|Right, both rows"
+    IDC_LAY_LINE1_LABEL         "Line 1:"
+    IDC_LAY_LINE1               "Status icon + line 1 template|Line 2 template|Spectrum|Nothing"
+    IDC_LAY_LINE2_LABEL         "Line 2:"
+    IDC_LAY_LINE2               "Status icon + line 1 template|Line 2 template|Spectrum|Nothing"
+    IDC_LAY_GAP_LABEL           "Slice gap:"
+    IDC_LAY_GAP                 "Keep gap|Skip gap"
+    IDC_LAY_HELP                "Taskbar two lines: in TrafficMonitor's Taskbar Settings > Display Items, put Two-Line Panel (Top) on the upper row with Two-Line Panel (Bottom) right after it. Main window: place both slices aligned one above the other in the skin's layout_l and layout_s. Layout mode applies only to Media Panel and Media Info."
+    IDC_SPE_ENABLE              "Show spectrum"
+    IDC_SPE_BANDS_LABEL         "Bars:"
+    IDC_SPE_BANDS_UNIT          "(4–64)"
+    IDC_SPE_BARW_LABEL          "Bar width:"
+    IDC_SPE_BARW_UNIT           "px (1–20)"
+    IDC_SPE_BARGAP_LABEL        "Bar gap:"
+    IDC_SPE_BARGAP_UNIT         "px (0–10)"
+    IDC_SPE_RADIUS_LABEL        "Bar radius:"
+    IDC_SPE_RADIUS_UNIT         "px (0–10)"
+    IDC_SPE_MAXW_LABEL          "Max width:"
+    IDC_SPE_MAXW_UNIT           "px (20–600)"
+    IDC_SPE_GAIN_LABEL          "Gain:"
+    IDC_SPE_GAIN_UNIT           "× (0.1–10)"
+    IDC_SPE_FLOOR_LABEL         "Noise floor:"
+    IDC_SPE_FLOOR_UNIT          "dB (−100 to −30)"
+    IDC_SPE_ATTACK_LABEL        "Attack:"
+    IDC_SPE_ATTACK_UNIT         "ms (0–500)"
+    IDC_SPE_DECAY_LABEL         "Decay:"
+    IDC_SPE_DECAY_UNIT          "ms (20–3000)"
+    IDC_SPE_BANDVALUE_LABEL     "Band value:"
+    IDC_SPE_BANDVALUE           "Maximum|RMS"
+    IDC_SPE_PEAK                "Show peak dots"
+    IDC_SPE_HOLD_LABEL          "Peak hold:"
+    IDC_SPE_HOLD_UNIT           "ms (0–3000)"
+    IDC_SPE_FALL_LABEL          "Peak fall:"
+    IDC_SPE_FALL_UNIT           "heights/s (0.1–10)"
+    IDC_SPE_COLORMODE_LABEL     "Color mode:"
+    IDC_SPE_COLORMODE           "Solid|Two-color gradient|Follow text color"
+    IDC_SPE_SOLID_LABEL         "Solid:"
+    IDC_SPE_BOTTOM_LABEL        "Bottom:"
+    IDC_SPE_TOP_LABEL           "Top:"
+    IDC_SPE_PEAKCOLOR_LABEL     "Peak color:"
+    IDC_SPE_PEAKCOLOR           "Same as top color|Custom"
+    IDC_IDL_COND_LABEL          "Idle when:"
+    IDC_IDL_COND                "Audio is silent|No media is playing|Both"
+    IDC_IDL_THRESH_LABEL        "Silence level:"
+    IDC_IDL_THRESH_UNIT         "dBFS (−90 to −20)"
+    IDC_IDL_DELAY_LABEL         "Delay:"
+    IDC_IDL_DELAY_UNIT          "s (0–30)"
+    IDC_IDL_BEHAVIOR_LABEL      "While idle:"
+    IDC_IDL_BEHAVIOR            "Show a baseline|Collapse the spectrum|Hide completely"
+    IDC_IDL_NOTE                "Idle starts after the condition has held for the delay and ends immediately. In the main window the width comes from the skin, so Collapse and Hide only stop drawing there; the space stays reserved."
 END

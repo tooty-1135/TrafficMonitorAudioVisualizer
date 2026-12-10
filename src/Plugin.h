@@ -10,6 +10,7 @@
 #include "Items.h"
 #include "ItemKind.h"
 #include "MediaSession.h"
+#include "OptionsDialog.h"
 #include "Renderer.h"
 #include "RepaintScheduler.h"
 #include "SliceLayout.h"
@@ -89,6 +90,12 @@ private:
     // UI 執行緒：切片在某個情境目前的配對狀態（4.6.3）
     SlicePairing CurrentSlicePairing(DrawTarget target) const;
     std::wstring SliceStatusText(DrawTarget target, UiLanguage lang) const;
+    // 設定視窗：資訊文字、模板預覽的欄位值、套用設定
+    std::wstring SettingsInfoText(UiLanguage lang) const;
+    std::optional<MediaFieldValues> CurrentFieldValues(const Config& cfg, UiLanguage lang) const;
+    bool ApplySettings(Config cfg);
+    // UI 執行緒：讓兩個宿主視窗整個重畫（設定變更時，靜止中的內容也要立即更新）
+    void InvalidateAllHostWindows();
 
     std::array<VisualizerItem, kItemCount> m_items;
 
@@ -152,7 +159,6 @@ private:
     HICON m_icon{};
     bool m_gdiplusReady{};
     ULONG_PTR m_gdiplusToken{};
-    bool m_settingsOpen{};
     bool m_threadsStarted{};
     std::atomic<bool> m_stopping{ false };
 };

@@ -10,41 +10,42 @@ namespace av
 {
 namespace
 {
-// 載入這個範圍內所有存在的字串：新增字串時不必另外登記（步驟 3 曾因漏登記而讀到空字串）
+// 載入這個範圍內所有存在的字串：新增字串時不必另外登記（步驟 3 曾因漏登記而讀到空字串）。
+// 1000–1199：一般字串；2000–2999：設定視窗的控制項文字（字串 ID = 控制項 ID）。
 constexpr unsigned kFirstStringId = 1000;
-constexpr unsigned kLastStringId = 1199;
+constexpr unsigned kLastStringId = 2999;
 
 constexpr LANGID kLangIds[2]{
     MAKELANGID(LANG_CHINESE, SUBLANG_CHINESE_TRADITIONAL),
     MAKELANGID(LANG_ENGLISH, SUBLANG_ENGLISH_US),
 };
 
+using Table = std::map<unsigned, std::wstring>;
+
 // 直接讀取 RT_STRING 區塊：每個區塊 16 個字串，每個字串以 WORD 長度開頭（不含結尾 0）
-std::wstring LoadStringForLanguage(unsigned id, LANGID lang)
+void LoadBlock(unsigned block, LANGID lang, Table& out)
 {
     HMODULE mod = ThisModule();
-    HRSRC res = FindResourceExW(mod, RT_STRING, MAKEINTRESOURCEW(id / 16 + 1), lang);
+    HRSRC res = FindResourceExW(mod, RT_STRING, MAKEINTRESOURCEW(block + 1), lang);
     if (res == nullptr)
-        return {};
+        return;
     HGLOBAL handle = LoadResource(mod, res);
     if (handle == nullptr)
-        return {};
+        return;
     const auto* p = static_cast<const WCHAR*>(LockResource(handle));
     if (p == nullptr)
-        return {};
+        return;
     const WCHAR* end = p + SizeofResource(mod, res) / sizeof(WCHAR);
-    for (unsigned i = 0; i < id % 16; ++i)
+    for (unsigned i = 0; i < 16 && p < end; ++i)
     {
-        if (p >= end)
-            return {};
-        p += 1 + *p;
+        const unsigned len = *p;
+        if (p + 1 + len > end)
+            return;
+        if (len > 0)
+            out[block * 16 + i] = std::wstring(p + 1, len);
+        p += 1 + len;
     }
-    if (p >= end || p + 1 + *p > end)
-        return {};
-    return std::wstring(p + 1, *p);
 }
-
-using Table = std::map<unsigned, std::wstring>;
 
 const std::array<Table, 2>& Tables()
 {
@@ -53,15 +54,19 @@ const std::array<Table, 2>& Tables()
     std::call_once(once,
                    []
                    {
-                       for (unsigned id = kFirstStringId; id <= kLastStringId; ++id)
+                       Table zh, en;
+                       for (unsigned block = kFirstStringId / 16; block <= kLastStringId / 16; ++block)
                        {
-                           std::wstring en = LoadStringForLanguage(id, kLangIds[1]);
-                           std::wstring zh = LoadStringForLanguage(id, kLangIds[0]);
-                           if (en.empty() && zh.empty())
-                               continue;
-                           tables[0][id] = zh.empty() ? en : zh;
-                           tables[1][id] = en.empty() ? zh : en;
+                           LoadBlock(block, kLangIds[0], zh);
+                           LoadBlock(block, kLangIds[1], en);
                        }
+                       // 只有一種語言有的字串，另一種語言也使用它
+                       tables[0] = zh;
+                       tables[1] = en;
+                       for (const auto& [id, text] : en)
+                           tables[0].try_emplace(id, text);
+                       for (const auto& [id, text] : zh)
+                           tables[1].try_emplace(id, text);
                    });
     return tables;
 }

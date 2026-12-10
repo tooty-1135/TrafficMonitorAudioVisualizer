@@ -172,6 +172,12 @@ public:
         out = d;
     }
 
+    void Int(const wchar_t* sec, const wchar_t* key, int& out, IntRange r) const { Int(sec, key, out, r.lo, r.hi); }
+    void Double(const wchar_t* sec, const wchar_t* key, double& out, DoubleRange r) const
+    {
+        Double(sec, key, out, r.lo, r.hi);
+    }
+
     template <class E, size_t N>
     void Enum(const wchar_t* sec, const wchar_t* key, E& out, const EnumName<E> (&table)[N]) const
     {
@@ -530,13 +536,13 @@ Config LoadConfig(const std::wstring& path)
     r.String(kSecMedia, L"TemplateLine1", c.templateLine1);
     r.String(kSecMedia, L"TemplateLine2", c.templateLine2);
     r.String(kSecMedia, L"NoMediaText", c.noMediaText);
-    r.Int(kSecMedia, L"TextMaxWidth", c.textMaxWidth, 40, 600);
-    r.Int(kSecMedia, L"MarqueeSpeed", c.marqueeSpeed, 5, 200);
-    r.Double(kSecMedia, L"MarqueePause", c.marqueePauseSec, 0.0, 10.0);
-    r.Int(kSecMedia, L"MarqueeGap", c.marqueeGap, 0, 200);
+    r.Int(kSecMedia, L"TextMaxWidth", c.textMaxWidth, limits::kTextMaxWidth);
+    r.Int(kSecMedia, L"MarqueeSpeed", c.marqueeSpeed, limits::kMarqueeSpeed);
+    r.Double(kSecMedia, L"MarqueePause", c.marqueePauseSec, limits::kMarqueePause);
+    r.Int(kSecMedia, L"MarqueeGap", c.marqueeGap, limits::kMarqueeGap);
     r.Bool(kSecMedia, L"MarqueeFadeEdges", c.marqueeFadeEdges);
     r.Bool(kSecMedia, L"CoverEnabled", c.coverEnabled);
-    r.Int(kSecMedia, L"CoverRadius", c.coverRadius, 0, 20);
+    r.Int(kSecMedia, L"CoverRadius", c.coverRadius, limits::kCoverRadius);
     r.Bool(kSecMedia, L"StatusIconEnabled", c.statusIconEnabled);
     r.Enum(kSecMedia, L"StatusIconColor", c.statusIconColor, kIconColorNames);
 
@@ -557,25 +563,25 @@ Config LoadConfig(const std::wstring& path)
             r.Bool(sec.c_str(), L"DoubleLineExclusive", item.doubleLineExclusive);
         if (kind == ItemKind::MediaPanel || kind == ItemKind::MediaInfo)
             r.Enum(sec.c_str(), L"LayoutMode", item.mode, kLayoutModeNames);
-        r.Int(sec.c_str(), L"Padding", item.padding, 0, 20);
-        r.Int(sec.c_str(), L"Spacing", item.spacing, 0, 20);
+        r.Int(sec.c_str(), L"Padding", item.padding, limits::kPadding);
+        r.Int(sec.c_str(), L"Spacing", item.spacing, limits::kSpacing);
     }
 
     // 頻譜
     r.Bool(kSecSpectrum, L"Enabled", c.spectrumEnabled);
-    r.Int(kSecSpectrum, L"Bands", c.bands, 4, 64);
-    r.Int(kSecSpectrum, L"BarWidth", c.barWidth, 1, 20);
-    r.Int(kSecSpectrum, L"BarGap", c.barGap, 0, 10);
-    r.Int(kSecSpectrum, L"BarRadius", c.barRadius, 0, 10);
-    r.Int(kSecSpectrum, L"MaxWidth", c.spectrumMaxWidth, 20, 600);
-    r.Double(kSecSpectrum, L"Gain", c.gain, 0.1, 10.0);
-    r.Double(kSecSpectrum, L"NoiseFloorDb", c.noiseFloorDb, -100.0, -30.0);
-    r.Int(kSecSpectrum, L"AttackMs", c.attackMs, 0, 500);
-    r.Int(kSecSpectrum, L"DecayMs", c.decayMs, 20, 3000);
+    r.Int(kSecSpectrum, L"Bands", c.bands, limits::kBands);
+    r.Int(kSecSpectrum, L"BarWidth", c.barWidth, limits::kBarWidth);
+    r.Int(kSecSpectrum, L"BarGap", c.barGap, limits::kBarGap);
+    r.Int(kSecSpectrum, L"BarRadius", c.barRadius, limits::kBarRadius);
+    r.Int(kSecSpectrum, L"MaxWidth", c.spectrumMaxWidth, limits::kSpectrumMaxWidth);
+    r.Double(kSecSpectrum, L"Gain", c.gain, limits::kGain);
+    r.Double(kSecSpectrum, L"NoiseFloorDb", c.noiseFloorDb, limits::kNoiseFloorDb);
+    r.Int(kSecSpectrum, L"AttackMs", c.attackMs, limits::kAttackMs);
+    r.Int(kSecSpectrum, L"DecayMs", c.decayMs, limits::kDecayMs);
     r.Enum(kSecSpectrum, L"BandValue", c.bandValue, kBandValueNames);
     r.Bool(kSecSpectrum, L"Peak", c.peakEnabled);
-    r.Int(kSecSpectrum, L"PeakHoldMs", c.peakHoldMs, 0, 3000);
-    r.Double(kSecSpectrum, L"PeakFallSpeed", c.peakFallSpeed, 0.1, 10.0);
+    r.Int(kSecSpectrum, L"PeakHoldMs", c.peakHoldMs, limits::kPeakHoldMs);
+    r.Double(kSecSpectrum, L"PeakFallSpeed", c.peakFallSpeed, limits::kPeakFallSpeed);
     r.Enum(kSecSpectrum, L"ColorMode", c.colorMode, kColorModeNames);
     r.Color(kSecSpectrum, L"SolidColor", c.solidColor);
     r.Color(kSecSpectrum, L"BottomColor", c.gradientBottom);
@@ -585,8 +591,8 @@ Config LoadConfig(const std::wstring& path)
 
     // 閒置
     r.Enum(kSecIdle, L"Condition", c.idleCondition, kIdleConditionNames);
-    r.Double(kSecIdle, L"SilenceThresholdDb", c.silenceThresholdDb, -90.0, -20.0);
-    r.Int(kSecIdle, L"DelaySec", c.idleDelaySec, 0, 30);
+    r.Double(kSecIdle, L"SilenceThresholdDb", c.silenceThresholdDb, limits::kSilenceThresholdDb);
+    r.Int(kSecIdle, L"DelaySec", c.idleDelaySec, limits::kIdleDelaySec);
     r.Enum(kSecIdle, L"Behavior", c.idleBehavior, kIdleBehaviorNames);
 
     c.appNames = r.Section(kSecAppNames);

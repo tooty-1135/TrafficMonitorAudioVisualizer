@@ -8,6 +8,7 @@ add_library(AudioVisualizerCore STATIC
     Common.cpp
     Config.cpp
     CoverDecoder.cpp
+    DialogFields.cpp
     DrawContext.cpp
     Marquee.cpp
     MediaSession.cpp
@@ -30,12 +31,13 @@ add_library(AudioVisualizer SHARED
     DllMain.cpp
     Plugin.cpp
     Items.cpp
+    OptionsDialog.cpp
     HostWindows.cpp
     Strings.cpp
     AudioVisualizer.def
     AudioVisualizer.rc
 )
-target_link_libraries(AudioVisualizer PRIVATE AudioVisualizerCore)
+target_link_libraries(AudioVisualizer PRIVATE AudioVisualizerCore comctl32 comdlg32 uxtheme)
 set_target_properties(AudioVisualizer PROPERTIES
     RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/bin
 )
