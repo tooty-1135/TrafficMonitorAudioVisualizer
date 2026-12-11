@@ -8,6 +8,7 @@ set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
 
 option(AV_BUILD_TESTS "建置單元測試" ON)
 option(AV_BUILD_PROTOTYPE "建置宿主行為探測原型（第 11 節步驟 1）" ON)
+option(AV_BUILD_TOOLS "建置測試工具（假的媒體來源）" OFF)
 
 if(MSVC)
     # 只套用到 C++：rc.exe 不接受這些選項
@@ -29,4 +30,9 @@ endif()
 # 第 11 節步驟 1：宿主行為探測原型（保留作為回歸測試工具）
 if(AV_BUILD_PROTOTYPE)
     add_subdirectory(prototype)
+endif()
+
+# 第 9 節情境測試工具
+if(AV_BUILD_TOOLS)
+    add_subdirectory(tools/FakeMediaSource)
 endif()

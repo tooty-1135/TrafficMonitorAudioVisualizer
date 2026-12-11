@@ -251,6 +251,7 @@ CMake 選項：
 
 - `-DAV_BUILD_TESTS=OFF`：不建置單元測試。
 - `-DAV_BUILD_PROTOTYPE=OFF`：不建置探測原型。
+- `-DAV_BUILD_TOOLS=ON`：另外建置 `build\x64\bin\FakeMediaSource.exe`。這是測試用的假媒體來源，會向系統媒體控制發布快速變化的曲目資訊，不播放聲音。用法見 `FakeMediaSource --help`，測試結果見 `docs/host-behavior.md` §0.9。
 
 ## 專案結構
 
@@ -261,6 +262,7 @@ CMake 選項：
 | `tests/` | 單元測試 |
 | `skins/` | 主視窗示範皮膚和它的產生器 |
 | `prototype/` | 宿主行為探測原型和切片測試皮膚產生器 |
+| `tools/FakeMediaSource/` | 假的媒體來源（SMTC），用於切歌、來源關閉與多來源的情境測試 |
 | `docs/host-behavior.md` | TrafficMonitor 1.86 的宿主行為實測紀錄 |
 | `third_party/kissfft/` | KissFFT 131.1.0 |
 | `TrafficMonitor Audio Visualizer 插件開發規格.md` | 開發規格 |
